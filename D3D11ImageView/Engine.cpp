@@ -1,11 +1,72 @@
 #include "Engine.h"
+#include "ImageShaderSource.h"
 
-#include <utility> // for std::move
+#include <d3dcompiler.h> // for D3DCompile, D3DCOMPILE_* 플래그
+#include <cstdio>       // for std::fprintf, std::fwrite, stderr
+#include <utility>      // for std::move
 
 #pragma comment(lib, "D3D11.lib")
+#pragma comment(lib, "D3DCompiler.lib")
 
 namespace D3D11ImageView
 {
+    HRESULT CompileImageShader(
+        const char* entryPoint,
+        const char* target,
+        Microsoft::WRL::ComPtr<ID3DBlob>& bytecode)
+    {
+        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
+
+#if defined(_DEBUG)
+        flags |= D3DCOMPILE_DEBUG;
+        flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
+#else
+        flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#endif
+        Microsoft::WRL::ComPtr<ID3DBlob> compiled;
+        Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;
+
+        const HRESULT result = D3DCompile(
+            ImageShaderSource,
+            sizeof(ImageShaderSource) - 1,
+            "ImageShaderSource",
+            nullptr,
+            nullptr,
+            entryPoint,
+            target,
+            flags,
+            0,
+            compiled.GetAddressOf(),
+            diagnostics.GetAddressOf());
+
+        if (diagnostics)
+        {
+            std::fprintf(stderr, "Shader diagnostics [%s]:\n", entryPoint);
+
+            std::fwrite(
+                diagnostics->GetBufferPointer(),
+                1,
+                diagnostics->GetBufferSize(),
+                stderr);
+
+            std::fprintf(stderr, "\n");
+        }
+
+        if (FAILED(result))
+        {
+            std::fprintf(stderr,
+                "Shader compilation failed [%s] (HRESULT: 0x%08lX).\n",
+                entryPoint,
+                static_cast<unsigned long>(result));
+
+            return result;
+        }
+
+        bytecode = std::move(compiled);
+
+        return S_OK;
+    }
+
     Engine::~Engine() noexcept
     {
         Shutdown();
@@ -131,10 +192,58 @@ namespace D3D11ImageView
             return result;
         }
 
+        Microsoft::WRL::ComPtr<ID3DBlob> vertexShaderBytecode;
+
+        result = CompileImageShader("VSMain", "vs_5_0", vertexShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3DBlob> pixelShaderBytecode;
+
+        result = CompileImageShader("PSMain", "ps_5_0", pixelShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> vertexShader;
+
+        result = device->CreateVertexShader(
+            vertexShaderBytecode->GetBufferPointer(),
+            vertexShaderBytecode->GetBufferSize(),
+            nullptr,
+            vertexShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> pixelShader;
+
+        result = device->CreatePixelShader(
+            pixelShaderBytecode->GetBufferPointer(),
+            pixelShaderBytecode->GetBufferSize(),
+            nullptr,
+            pixelShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         m_device = std::move(device);
         m_context = std::move(context);
         m_swapChain = std::move(swapChain);
         m_renderTargetView = std::move(renderTargetView);
+
+        m_vertexShader = std::move(vertexShader);
+        m_pixelShader = std::move(pixelShader);
+        m_vertexShaderBytecode = std::move(vertexShaderBytecode);
 
         return S_OK;
     }
@@ -146,6 +255,10 @@ namespace D3D11ImageView
             // 컨텍스트에 연결된 자원 참조와 렌더링 상태를 해제한다.
             m_context->ClearState();
         }
+
+        m_vertexShaderBytecode.Reset();
+        m_pixelShader.Reset();
+        m_vertexShader.Reset();
 
         m_renderTargetView.Reset();
         m_swapChain.Reset();

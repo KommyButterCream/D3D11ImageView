@@ -1,0 +1,40 @@
+#pragma once
+
+namespace D3D11ImageView
+{
+	// 실행 경로에 의존하지 않도록 셰이더 소스를 프로그램에 포함한다.
+	inline constexpr char ImageShaderSource[] = R"hlsl(
+
+struct VertexInput
+{
+	float2 position : POSITION;
+	float2 texCoord : TEXCOORD0;
+};
+
+struct VertexOutput
+{
+	float4 position : SV_POSITION;
+	float2 texCoord : TEXCOORD0;
+};
+
+VertexOutput VSMain(VertexInput input)
+{
+	VertexOutput output;
+
+	// 현재는 전달받은 좌표를 그대로 클립 공간 위치로 사용
+	output.position = float4(input.position, 0.0f, 1.0f);
+	output.texCoord = input.texCoord;
+
+	return output;
+}
+
+Texture2D imageTexture : register(t0);
+SamplerState imageSampler : register(s0);
+
+float4 PSMain(VertexOutput input) : SV_TARGET
+{
+	return imageTexture.Sample(imageSampler, input.texCoord);
+}
+
+)hlsl";
+}
