@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="D3D11ImageView/D3D11ImageView.vcxproj" />
+  <Project Path="D3D11ImageView/D3D11ImageView.vcxproj" Id="1ba7aa1c-dc08-4a2b-b23c-8906ab8758f4" />
 </Solution>

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView
+#include <dxgi1_2.h>    // for IDXGISwapChain1
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+namespace D3D11ImageView
+{
+	class Engine
+	{
+    public:
+        Engine() = default;
+        ~Engine() noexcept;
+
+        // 엔진의 GPU 자원과 상태를 다른 객체로 복제하거나 이전하지 않는다.
+        Engine(const Engine&) = delete;
+        Engine& operator=(const Engine&) = delete;
+        Engine(Engine&&) = delete;
+        Engine& operator=(Engine&&) = delete;
+
+    public:
+        HRESULT Initialize(HWND window);
+        void Shutdown() noexcept;
+
+        HRESULT Render();
+        HRESULT Resize(UINT width, UINT height);
+
+    private:
+        Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
+        Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargetView;
+	};
+}

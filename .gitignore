@@ -11,5 +11,10 @@ obj/
 *.VC.opendb
 *.bak
 
+# 문서 및 다이어그램 폴더
+docs/
+docs/design/
+diagram/
+
 # 셰이더 빌드 산출물. FxCompile 이 $(SolutionDir)Shaders 로 내보내고,
 Shaders/

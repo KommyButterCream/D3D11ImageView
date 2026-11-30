@@ -3,6 +3,7 @@
 
 #include <Windows.h> // for Win32 창 및 메시지 API
 #include <cstdio>    // for std::fprintf, stderr
+#include "Engine.h"
 
 namespace
 {
@@ -17,15 +18,94 @@ namespace
 
     LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        auto* engine = reinterpret_cast<D3D11ImageView::Engine*>(
+            GetWindowLongPtrW(window, GWLP_USERDATA));
+
         switch (message)
         {
+        case WM_PAINT:
+        {
+            PAINTSTRUCT paint{};
+            BeginPaint(window, &paint);
+
+            HRESULT result = S_OK;
+
+            if (engine != nullptr && !IsIconic(window))
+            {
+                result = engine->Render();
+            }
+
+            // 렌더링 실패 여부와 관계없이 페인트 처리를 마무리한다.
+            EndPaint(window, &paint);
+
+            if (FAILED(result))
+            {
+                std::fprintf(stderr,
+                    "Rendering failed (HRESULT: 0x%08lX).\n",
+                    static_cast<unsigned long>(result));
+
+                PostQuitMessage(1);
+            }
+
+            return 0;
+        }
+
+        case WM_SIZE:
+        {
+            // 창 생성 중에는 아직 Engine이 연결되지 않을 수 있다.
+            if (engine == nullptr || wParam == SIZE_MINIMIZED)
+            {
+                return 0;
+            }
+
+            RECT clientRect{};
+            if (!GetClientRect(window, &clientRect))
+            {
+                ReportError("GetClientRect", GetLastError());
+                PostQuitMessage(1);
+                return 0;
+            }
+
+            const UINT width = static_cast<UINT>(clientRect.right - clientRect.left);
+            const UINT height = static_cast<UINT>(clientRect.bottom - clientRect.top);
+
+            if (width == 0 || height == 0)
+            {
+                return 0;
+            }
+
+            const HRESULT result = engine->Resize(width, height);
+            if (FAILED(result))
+            {
+                std::fprintf(stderr,
+                    "Resize failed (HRESULT: 0x%08lX).\n",
+                    static_cast<unsigned long>(result));
+
+                PostQuitMessage(1);
+                return 0;
+            }
+
+            // 새 백 버퍼는 다시 그려야 하므로 전체 영역의 갱신을 요청한다.
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            // 배경 전체를 D3D로 그리므로 GDI 배경 지우기를 생략한다.
+            return 1;
+
         case WM_DESTROY:
             // WM_QUIT은 창에 전달되지 않고 스레드의 메시지 루프를 종료한다.
             PostQuitMessage(0);
             return 0;
 
+        case WM_NCDESTROY:
+            // 창이 제거될 때 빌린 Engine 포인터도 지운다.
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            return DefWindowProcW(window, message, wParam, lParam);
+
         default:
-            // WM_CLOSE에 따른 창 닫기를 포함한 기본 처리를 맡긴다.
+            // 기본 처리
             return DefWindowProcW(window, message, wParam, lParam);
         }
     }
@@ -33,6 +113,8 @@ namespace
 
 int main()
 {
+    D3D11ImageView::Engine engine;
+
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     if (instance == nullptr)
     {
@@ -52,8 +134,7 @@ int main()
     windowClass.lpfnWndProc = WindowProc;
     windowClass.hInstance = instance;
     windowClass.hCursor = cursor;
-    // 이 브러시와 공유 커서는 시스템 소유이므로 직접 해제하지 않는다.
-    windowClass.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    windowClass.hbrBackground = nullptr;
     windowClass.lpszClassName = WindowClassName;
 
     if (RegisterClassExW(&windowClass) == 0)
@@ -84,7 +165,43 @@ int main()
         return 1;
     }
 
+    const HRESULT initializeResult = engine.Initialize(window);
+    if (FAILED(initializeResult))
+    {
+        std::fprintf(stderr,
+            "Engine initialization failed (HRESULT: 0x%08lX).\n",
+            static_cast<unsigned long>(initializeResult));
+
+        engine.Shutdown();
+        DestroyWindow(window);
+        UnregisterClassW(WindowClassName, instance);
+        return 1;
+    }
+
+    SetLastError(ERROR_SUCCESS);
+
+    const LONG_PTR previousValue = SetWindowLongPtrW(
+        window,
+        GWLP_USERDATA,
+        reinterpret_cast<LONG_PTR>(&engine));
+
+    if (previousValue == 0)
+    {
+        const DWORD error = GetLastError();
+
+        if (error != ERROR_SUCCESS)
+        {
+            ReportError("SetWindowLongPtrW", error);
+
+            engine.Shutdown();
+            DestroyWindow(window);
+            UnregisterClassW(WindowClassName, instance);
+            return 1;
+        }
+    }
+
     ShowWindow(window, SW_SHOW);
+    InvalidateRect(window, nullptr, FALSE);
     UpdateWindow(window);
 
     MSG message{};
@@ -109,14 +226,25 @@ int main()
         DispatchMessageW(&message);
     }
 
-    // 정상 종료 시에는 이미 제거됐지만, 오류 경로에서는 창이 남아 있을 수 있다.
+    // 오류로 루프를 빠져나왔다면 창이 아직 남아 있을 수 있다.
     if (IsWindow(window))
+    {
+        // 창 정리 중 메시지가 와도 종료된 엔진을 호출하지 않도록 연결을 끊는다.
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    }
+
+    engine.Shutdown();
+
+    if (IsWindow(window))
+    {
         DestroyWindow(window);
+    }
 
     if (!UnregisterClassW(WindowClassName, instance))
     {
         ReportError("UnregisterClassW", GetLastError());
         exitCode = 1;
     }
+
     return exitCode;
 }
