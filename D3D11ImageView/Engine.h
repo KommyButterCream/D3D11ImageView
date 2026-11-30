@@ -1,6 +1,6 @@
 #pragma once
 
-#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, ID3D11VertexShader, ID3D11PixelShader, ID3DBlob
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState
 #include <dxgi1_2.h>    // for IDXGISwapChain1
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
@@ -34,7 +34,10 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
 
-        Microsoft::WRL::ComPtr<ID3DBlob> m_vertexShaderBytecode;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
 
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
 	};
 }

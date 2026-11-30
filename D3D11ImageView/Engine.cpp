@@ -4,12 +4,24 @@
 #include <d3dcompiler.h> // for D3DCompile, D3DCOMPILE_* 플래그
 #include <cstdio>       // for std::fprintf, std::fwrite, stderr
 #include <utility>      // for std::move
+#include <cstddef> // for offsetof
+#include <iterator> // for std::size
+#include <cstdint> // for std::uint8_t
 
 #pragma comment(lib, "D3D11.lib")
 #pragma comment(lib, "D3DCompiler.lib")
 
 namespace D3D11ImageView
 {
+    struct Vertex
+    {
+        float x;
+        float y;
+        float u;
+        float v;
+    };
+
+
     HRESULT CompileImageShader(
         const char* entryPoint,
         const char* target,
@@ -236,6 +248,154 @@ namespace D3D11ImageView
             return result;
         }
 
+        // 삼각형 두 개를 시계 방향으로 배치
+        constexpr Vertex vertices[] =
+        {
+            // 첫 번째 삼각형: 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
+            { -0.8f,  0.8f, 0.0f, 0.0f },
+            { 0.8f,  0.8f, 1.0f, 0.0f },
+            { -0.8f, -0.8f, 0.0f, 1.0f },
+
+            // 두 번째 삼각형: 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
+            { -0.8f, -0.8f, 0.0f, 1.0f },
+            { 0.8f,  0.8f, 1.0f, 0.0f },
+            { 0.8f, -0.8f, 1.0f, 1.0f }
+        };
+
+        D3D11_BUFFER_DESC bufferDescription{};
+        bufferDescription.ByteWidth = static_cast<UINT>(sizeof(vertices));
+        bufferDescription.Usage = D3D11_USAGE_IMMUTABLE;
+        bufferDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+
+        D3D11_SUBRESOURCE_DATA initialData{};
+        initialData.pSysMem = vertices;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
+
+        result = device->CreateBuffer(
+            &bufferDescription,
+            &initialData,
+            vertexBuffer.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        const D3D11_INPUT_ELEMENT_DESC inputElements[] =
+        {
+            {
+                "POSITION",
+                0,
+                DXGI_FORMAT_R32G32_FLOAT,
+                0,
+                static_cast<UINT>(offsetof(Vertex, x)),
+                D3D11_INPUT_PER_VERTEX_DATA,
+                0
+            },
+            {
+                "TEXCOORD",
+                0,
+                DXGI_FORMAT_R32G32_FLOAT,
+                0,
+                static_cast<UINT>(offsetof(Vertex, u)),
+                D3D11_INPUT_PER_VERTEX_DATA,
+                0
+            }
+        };
+
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
+
+        result = device->CreateInputLayout(
+            inputElements,
+            static_cast<UINT>(std::size(inputElements)),
+            vertexShaderBytecode->GetBufferPointer(),
+            vertexShaderBytecode->GetBufferSize(),
+            inputLayout.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+        
+        constexpr UINT imageWidth = 2;
+        constexpr UINT imageHeight = 2;
+        constexpr UINT bytesPerPixel = 4;
+
+        // 각 픽셀은 B, G, R, A 순서이며 위쪽 행부터 저장한다.
+        constexpr std::uint8_t pixels[] =
+        {
+            // 위쪽 행: 빨강, 초록
+              0,   0, 255, 255,
+              0, 255,   0, 255,
+
+            // 아래쪽 행: 파랑, 노랑
+              255,   0,   0, 255,
+                0, 255, 255, 255
+        };
+
+        D3D11_TEXTURE2D_DESC textureDescription{};
+        textureDescription.Width = imageWidth;
+        textureDescription.Height = imageHeight;
+        textureDescription.MipLevels = 1;
+        textureDescription.ArraySize = 1;
+        textureDescription.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        textureDescription.SampleDesc.Count = 1;
+        textureDescription.SampleDesc.Quality = 0;
+        textureDescription.Usage = D3D11_USAGE_IMMUTABLE;
+        textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA imageData{};
+        imageData.pSysMem = pixels;
+        imageData.SysMemPitch = imageWidth * bytesPerPixel;
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> imageTexture;
+
+        result = device->CreateTexture2D(
+            &textureDescription,
+            &imageData,
+            imageTexture.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
+
+        result = device->CreateShaderResourceView(
+            imageTexture.Get(),
+            nullptr,
+            imageView.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D3D11_SAMPLER_DESC samplerDescription{};
+
+        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.MipLODBias = 0.0f;
+        samplerDescription.MaxAnisotropy = 1;
+        samplerDescription.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        samplerDescription.MinLOD = 0.0f;
+        samplerDescription.MaxLOD = 0.0f;
+
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> imageSampler;
+
+        result = device->CreateSamplerState(
+            &samplerDescription,
+            imageSampler.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         m_device = std::move(device);
         m_context = std::move(context);
         m_swapChain = std::move(swapChain);
@@ -243,7 +403,11 @@ namespace D3D11ImageView
 
         m_vertexShader = std::move(vertexShader);
         m_pixelShader = std::move(pixelShader);
-        m_vertexShaderBytecode = std::move(vertexShaderBytecode);
+        m_vertexBuffer = std::move(vertexBuffer);
+        m_inputLayout = std::move(inputLayout);
+
+        m_imageView = std::move(imageView);
+        m_imageSampler = std::move(imageSampler);
 
         return S_OK;
     }
@@ -256,7 +420,12 @@ namespace D3D11ImageView
             m_context->ClearState();
         }
 
-        m_vertexShaderBytecode.Reset();
+        m_imageSampler.Reset();
+        m_imageView.Reset();
+
+        m_inputLayout.Reset();
+        m_vertexBuffer.Reset();
+
         m_pixelShader.Reset();
         m_vertexShader.Reset();
 
@@ -275,10 +444,35 @@ namespace D3D11ImageView
 
     HRESULT Engine::Render()
     {
-        if (!m_context || !m_swapChain || !m_renderTargetView)
+        if (!m_context || !m_swapChain || !m_renderTargetView ||
+            !m_vertexShader || !m_pixelShader ||
+            !m_vertexBuffer || !m_inputLayout ||
+            !m_imageView || !m_imageSampler)
         {
             return E_UNEXPECTED;
         }
+
+        DXGI_SWAP_CHAIN_DESC1 description{};
+
+        const HRESULT result = m_swapChain->GetDesc1(&description);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        CD3D11_VIEWPORT viewport{};
+        viewport.TopLeftX = 0.0f;
+        viewport.TopLeftY = 0.0f;
+        viewport.Width = static_cast<float>(description.Width);
+        viewport.Height = static_cast<float>(description.Height);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+
+        m_context->RSSetViewports(1, &viewport);
+
+        ID3D11RenderTargetView* renderTarget = m_renderTargetView.Get();
+        m_context->OMSetRenderTargets(1, &renderTarget, nullptr);
 
         constexpr float clearColor[] =
         {
@@ -289,6 +483,34 @@ namespace D3D11ImageView
         };
 
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
+
+        const UINT stride = static_cast<UINT>(sizeof(Vertex));
+        const UINT offset = 0;
+
+        ID3D11Buffer* vertexBuffer = m_vertexBuffer.Get();
+
+        m_context->IASetVertexBuffers(
+            0,
+            1,
+            &vertexBuffer,
+            &stride,
+            &offset);
+
+        m_context->IASetInputLayout(m_inputLayout.Get());
+
+        m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        m_context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+        m_context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+
+        ID3D11ShaderResourceView* imageView = m_imageView.Get();
+        m_context->PSSetShaderResources(0, 1, &imageView);
+
+        ID3D11SamplerState* imageSampler = m_imageSampler.Get();
+        m_context->PSSetSamplers(0, 1, &imageSampler);
+
+        // 정점 세 개씩 삼각형 두 개를 그린다.
+        m_context->Draw(6, 0);
 
         return m_swapChain->Present(1, 0);
     }
