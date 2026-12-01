@@ -36,5 +36,12 @@ float4 PSMain(VertexOutput input) : SV_TARGET
 	return imageTexture.Sample(imageSampler, input.texCoord);
 }
 
+float4 PSGrayMain(VertexOutput input) : SV_TARGET
+{
+	// R8의 밝기를 RGB에 동일하게 적용
+	float gray = imageTexture.Sample(imageSampler, input.texCoord).r;
+	return float4(gray, gray, gray, 1.0f);
+}
+
 )hlsl";
 }

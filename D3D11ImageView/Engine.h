@@ -4,6 +4,9 @@
 #include <dxgi1_2.h>    // for IDXGISwapChain1
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
+#include <cstdint> // for std::uint8_t
+#include <span>    // for std::span
+
 namespace D3D11ImageView
 {
 	class Engine
@@ -25,6 +28,29 @@ namespace D3D11ImageView
         HRESULT Render();
         HRESULT Resize(UINT width, UINT height);
 
+        HRESULT SetImageBGRA8(
+            UINT width, 
+            UINT height, 
+            UINT stride, 
+            std::span<const std::uint8_t> pixels);
+
+        HRESULT SetImageGray8(
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels);
+
+        void ClearImage() noexcept;
+
+    private:
+        HRESULT UploadImage(
+            UINT width, 
+            UINT height, 
+            UINT stride,
+            std::span<const std::uint8_t> pixels, 
+            DXGI_FORMAT format);
+
+
     private:
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
@@ -39,5 +65,8 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
+        DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
 	};
 }

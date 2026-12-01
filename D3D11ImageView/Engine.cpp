@@ -248,6 +248,31 @@ namespace D3D11ImageView
             return result;
         }
 
+        Microsoft::WRL::ComPtr<ID3DBlob> grayPixelShaderBytecode;
+
+        result = CompileImageShader(
+            "PSGrayMain",
+            "ps_5_0",
+            grayPixelShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> grayPixelShader;
+
+        result = device->CreatePixelShader(
+            grayPixelShaderBytecode->GetBufferPointer(),
+            grayPixelShaderBytecode->GetBufferSize(),
+            nullptr,
+            grayPixelShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         // 삼각형 두 개를 시계 방향으로 배치
         constexpr Vertex vertices[] =
         {
@@ -318,60 +343,7 @@ namespace D3D11ImageView
             return result;
         }
         
-        constexpr UINT imageWidth = 2;
-        constexpr UINT imageHeight = 2;
-        constexpr UINT bytesPerPixel = 4;
-
-        // 각 픽셀은 B, G, R, A 순서이며 위쪽 행부터 저장한다.
-        constexpr std::uint8_t pixels[] =
-        {
-            // 위쪽 행: 빨강, 초록
-              0,   0, 255, 255,
-              0, 255,   0, 255,
-
-            // 아래쪽 행: 파랑, 노랑
-              255,   0,   0, 255,
-                0, 255, 255, 255
-        };
-
-        D3D11_TEXTURE2D_DESC textureDescription{};
-        textureDescription.Width = imageWidth;
-        textureDescription.Height = imageHeight;
-        textureDescription.MipLevels = 1;
-        textureDescription.ArraySize = 1;
-        textureDescription.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        textureDescription.SampleDesc.Count = 1;
-        textureDescription.SampleDesc.Quality = 0;
-        textureDescription.Usage = D3D11_USAGE_IMMUTABLE;
-        textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-        D3D11_SUBRESOURCE_DATA imageData{};
-        imageData.pSysMem = pixels;
-        imageData.SysMemPitch = imageWidth * bytesPerPixel;
-
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> imageTexture;
-
-        result = device->CreateTexture2D(
-            &textureDescription,
-            &imageData,
-            imageTexture.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
-
-        result = device->CreateShaderResourceView(
-            imageTexture.Get(),
-            nullptr,
-            imageView.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
+        
 
         D3D11_SAMPLER_DESC samplerDescription{};
 
@@ -406,8 +378,9 @@ namespace D3D11ImageView
         m_vertexBuffer = std::move(vertexBuffer);
         m_inputLayout = std::move(inputLayout);
 
-        m_imageView = std::move(imageView);
         m_imageSampler = std::move(imageSampler);
+
+        m_grayPixelShader = std::move(grayPixelShader);
 
         return S_OK;
     }
@@ -422,10 +395,12 @@ namespace D3D11ImageView
 
         m_imageSampler.Reset();
         m_imageView.Reset();
+        m_imageFormat = DXGI_FORMAT_UNKNOWN;
 
         m_inputLayout.Reset();
         m_vertexBuffer.Reset();
 
+        m_grayPixelShader.Reset();
         m_pixelShader.Reset();
         m_vertexShader.Reset();
 
@@ -445,9 +420,9 @@ namespace D3D11ImageView
     HRESULT Engine::Render()
     {
         if (!m_context || !m_swapChain || !m_renderTargetView ||
-            !m_vertexShader || !m_pixelShader ||
+            !m_vertexShader || !m_pixelShader || !m_grayPixelShader ||
             !m_vertexBuffer || !m_inputLayout ||
-            !m_imageView || !m_imageSampler)
+            !m_imageSampler)
         {
             return E_UNEXPECTED;
         }
@@ -461,7 +436,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        CD3D11_VIEWPORT viewport{};
+        D3D11_VIEWPORT viewport{};
         viewport.TopLeftX = 0.0f;
         viewport.TopLeftY = 0.0f;
         viewport.Width = static_cast<float>(description.Width);
@@ -484,6 +459,11 @@ namespace D3D11ImageView
 
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
 
+        if (!m_imageView)
+        {
+            return m_swapChain->Present(1, 0);
+        }
+
         const UINT stride = static_cast<UINT>(sizeof(Vertex));
         const UINT offset = 0;
 
@@ -501,7 +481,13 @@ namespace D3D11ImageView
         m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
         m_context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
-        m_context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+
+        ID3D11PixelShader* pixelShader =
+            m_imageFormat == DXGI_FORMAT_R8_UNORM
+            ? m_grayPixelShader.Get()
+            : m_pixelShader.Get();
+
+        m_context->PSSetShader(pixelShader, nullptr, 0);
 
         ID3D11ShaderResourceView* imageView = m_imageView.Get();
         m_context->PSSetShaderResources(0, 1, &imageView);
@@ -563,6 +549,130 @@ namespace D3D11ImageView
         }
 
         m_renderTargetView = std::move(renderTargetView);
+
+        return S_OK;
+    }
+
+    HRESULT Engine::SetImageBGRA8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
+    {
+        return UploadImage(width, height, stride, pixels, DXGI_FORMAT_B8G8R8A8_UNORM);
+    }
+
+    HRESULT Engine::SetImageGray8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
+    {
+        return UploadImage(width, height, stride, pixels, DXGI_FORMAT_R8_UNORM);
+    }
+
+    void Engine::ClearImage() noexcept
+    {
+        if (m_context)
+        {
+            // 컨텍스트도 SRV 참조를 보유하므로 텍스처 슬롯 연결을 해제한다.
+            ID3D11ShaderResourceView* emptyView = nullptr;
+            m_context->PSSetShaderResources(0, 1, &emptyView);
+        }
+
+        m_imageView.Reset();
+        m_imageFormat = DXGI_FORMAT_UNKNOWN;
+    }
+
+    HRESULT Engine::UploadImage(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels,
+        DXGI_FORMAT format)
+    {
+        if (!m_device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (width == 0 || height == 0 ||
+            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        {
+            return E_INVALIDARG;
+        }
+
+        UINT bytesPerPixel = 0;
+
+        switch (format)
+        {
+        case DXGI_FORMAT_B8G8R8A8_UNORM:
+            bytesPerPixel = 4;
+            break;
+
+        case DXGI_FORMAT_R8_UNORM:
+            bytesPerPixel = 1;
+            break;
+
+        default:
+            return E_INVALIDARG;
+        }
+
+        const UINT rowBytes = width * bytesPerPixel;
+
+        if (stride < rowBytes || pixels.size() < rowBytes)
+        {
+            return E_INVALIDARG;
+        }
+
+        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 오버플로를 피해서 검사한다.
+        if ((height - 1) > (pixels.size() - rowBytes) / stride)
+        {
+            return E_INVALIDARG;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        description.Width = width;
+        description.Height = height;
+        description.MipLevels = 1;
+        description.ArraySize = 1;
+        description.Format = format;
+        description.SampleDesc.Count = 1;
+        description.Usage = D3D11_USAGE_IMMUTABLE;
+        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA initialData{};
+        initialData.pSysMem = pixels.data();
+        initialData.SysMemPitch = stride;
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+
+        HRESULT result = m_device->CreateTexture2D(
+            &description,
+            &initialData,
+            texture.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
+
+        result = m_device->CreateShaderResourceView(
+            texture.Get(),
+            nullptr,
+            imageView.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 생성에 실패하면 현재 표시 중인 이미지를 유지한다.
+        m_imageView = std::move(imageView);
+        m_imageFormat = format;
 
         return S_OK;
     }

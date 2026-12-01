@@ -2,11 +2,50 @@
 #define NOMINMAX
 
 #include <Windows.h> // for Win32 창 및 메시지 API
-#include <cstdio>    // for std::fprintf, stderr
+#include <objbase.h> // for CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED
+
+
 #include "Engine.h"
+#include "ImageData.h"
+#include "ImageLoader.h"
+
+#include <cstdio>    // for std::fprintf, stderr
+#include <cstdint> // for std::uint8_t
+#include <span>    // for std::span
 
 namespace
 {
+    class ComApartment
+    {
+    public:
+        ComApartment() noexcept
+            : m_result(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))
+        {
+        }
+
+        ~ComApartment() noexcept
+        {
+            // S_OK와 S_FALSE 모두 성공한 초기화 호출이므로 대응하는 해제가 필요하다.
+            if (SUCCEEDED(m_result))
+            {
+                CoUninitialize();
+            }
+        }
+
+        ComApartment(const ComApartment&) = delete;
+        ComApartment& operator=(const ComApartment&) = delete;
+        ComApartment(ComApartment&&) = delete;
+        ComApartment& operator=(ComApartment&&) = delete;
+
+        HRESULT GetResult() const noexcept
+        {
+            return m_result;
+        }
+
+    private:
+        HRESULT m_result;
+    };
+
     constexpr wchar_t WindowClassName[] = L"D3D11ImageView";
 
     void ReportError(const char* operation, DWORD error)
@@ -113,6 +152,17 @@ namespace
 
 int main()
 {
+    ComApartment comApartment;
+
+    const HRESULT comResult = comApartment.GetResult();
+    if (FAILED(comResult))
+    {
+        std::fprintf(stderr,
+            "COM initialization failed (HRESULT: 0x%08lX).\n",
+            static_cast<unsigned long>(comResult));
+        return 1;
+    }
+
     D3D11ImageView::Engine engine;
 
     const HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -176,6 +226,45 @@ int main()
         DestroyWindow(window);
         UnregisterClassW(WindowClassName, instance);
         return 1;
+    }
+
+    {
+        D3D11ImageView::ImageData image;
+
+        // 실제 존재하는 PNG 또는 JPEG 파일의 절대 경로로 변경한다.
+        constexpr wchar_t imagePath[] = LR"(C:\RYLYNN\Workspace\sample.png)";
+
+        const HRESULT loadResult = D3D11ImageView::LoadImageFile(imagePath, image);
+
+        if (FAILED(loadResult))
+        {
+            std::fprintf(stderr,
+                "Image loading failed (HRESULT: 0x%08lX).\n",
+                static_cast<unsigned long>(loadResult));
+
+            engine.Shutdown();
+            DestroyWindow(window);
+            UnregisterClassW(WindowClassName, instance);
+            return 1;
+        }
+
+        const HRESULT imageResult = engine.SetImageBGRA8(
+            image.m_width,
+            image.m_height,
+            image.m_stride,
+            std::span<const std::uint8_t>{ image.m_pixels });
+
+        if (FAILED(imageResult))
+        {
+            std::fprintf(stderr,
+                "Image upload failed (HRESULT: 0x%08lX).\n",
+                static_cast<unsigned long>(imageResult));
+
+            engine.Shutdown();
+            DestroyWindow(window);
+            UnregisterClassW(WindowClassName, instance);
+            return 1;
+        }
     }
 
     SetLastError(ERROR_SUCCESS);
