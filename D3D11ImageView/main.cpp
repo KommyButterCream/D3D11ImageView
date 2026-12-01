@@ -129,6 +129,38 @@ namespace
             return 0;
         }
 
+        case WM_KEYDOWN:
+        {
+            if (engine == nullptr)
+            {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+
+            bool updated = false;
+
+            switch (wParam)
+            {
+            case 'F':
+                updated = engine->FitImage();
+                break;
+
+            case '1':
+            case VK_NUMPAD1:
+                updated = engine->ActualSize();
+                break;
+
+            default:
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+
+            if (updated)
+            {
+                // Camera 변경 결과는 다음 WM_PAINT에서 화면에 반영한다.
+                InvalidateRect(window, nullptr, FALSE);
+            }
+            return 0;
+        }
+
         case WM_ERASEBKGND:
             // 배경 전체를 D3D로 그리므로 GDI 배경 지우기를 생략한다.
             return 1;

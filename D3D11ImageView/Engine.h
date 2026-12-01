@@ -4,6 +4,8 @@
 #include <dxgi1_2.h>    // for IDXGISwapChain1
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
+#include "Camera.h"
+
 #include <cstdint> // for std::uint8_t
 #include <span>    // for std::span
 
@@ -42,6 +44,9 @@ namespace D3D11ImageView
 
         void ClearImage() noexcept;
 
+        bool FitImage() noexcept;
+        bool ActualSize() noexcept;
+
     private:
         HRESULT UploadImage(
             UINT width, 
@@ -68,5 +73,12 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
         DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
+
+        Camera m_camera;
+
+        // true이면 창 크기 변경 시 이미지 전체를 다시 맞춘다.
+        bool m_fitToView = true;
 	};
 }

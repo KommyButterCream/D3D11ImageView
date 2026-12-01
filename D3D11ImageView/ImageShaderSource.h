@@ -17,12 +17,19 @@ struct VertexOutput
 	float2 texCoord : TEXCOORD0;
 };
 
+cbuffer ImageTransformBuffer : register(b0)
+{
+	float2 imageScale;
+	float2 imageOffset;
+};
+
 VertexOutput VSMain(VertexInput input)
 {
 	VertexOutput output;
 
-	// 현재는 전달받은 좌표를 그대로 클립 공간 위치로 사용
-	output.position = float4(input.position, 0.0f, 1.0f);
+	float2 position = input.position * imageScale + imageOffset;	
+
+	output.position = float4(position, 0.0f, 1.0f);
 	output.texCoord = input.texCoord;
 
 	return output;

@@ -21,6 +21,15 @@ namespace D3D11ImageView
         float v;
     };
 
+    struct ImageTransform
+    {
+        float m_scaleX;
+        float m_scaleY;
+        float m_offsetX;
+        float m_offsetY;
+    };
+
+    static_assert(sizeof(ImageTransform) == 16);
 
     HRESULT CompileImageShader(
         const char* entryPoint,
@@ -273,18 +282,18 @@ namespace D3D11ImageView
             return result;
         }
 
-        // 삼각형 두 개를 시계 방향으로 배치
+        // 위치는 이미지 사각형 안에서의 비율이며, Y는 아래쪽이 양수다.
         constexpr Vertex vertices[] =
         {
-            // 첫 번째 삼각형: 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
-            { -0.8f,  0.8f, 0.0f, 0.0f },
-            { 0.8f,  0.8f, 1.0f, 0.0f },
-            { -0.8f, -0.8f, 0.0f, 1.0f },
+            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
+            { 0.0f, 0.0f, 0.0f, 0.0f },
+            { 1.0f, 0.0f, 1.0f, 0.0f },
+            { 0.0f, 1.0f, 0.0f, 1.0f },
 
-            // 두 번째 삼각형: 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
-            { -0.8f, -0.8f, 0.0f, 1.0f },
-            { 0.8f,  0.8f, 1.0f, 0.0f },
-            { 0.8f, -0.8f, 1.0f, 1.0f }
+            // 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
+            { 0.0f, 1.0f, 0.0f, 1.0f },
+            { 1.0f, 0.0f, 1.0f, 0.0f },
+            { 1.0f, 1.0f, 1.0f, 1.0f }
         };
 
         D3D11_BUFFER_DESC bufferDescription{};
@@ -368,6 +377,23 @@ namespace D3D11ImageView
             return result;
         }
 
+        D3D11_TEXTURE2D_DESC backBufferDescription{};
+        backBuffer->GetDesc(&backBufferDescription);
+
+        D3D11_BUFFER_DESC transformDescription{};
+        transformDescription.ByteWidth = static_cast<UINT>(sizeof(ImageTransform));
+        transformDescription.Usage = D3D11_USAGE_DEFAULT;
+        transformDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> transformBuffer;
+
+        result = device->CreateBuffer(&transformDescription, nullptr, transformBuffer.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         m_device = std::move(device);
         m_context = std::move(context);
         m_swapChain = std::move(swapChain);
@@ -381,6 +407,9 @@ namespace D3D11ImageView
         m_imageSampler = std::move(imageSampler);
 
         m_grayPixelShader = std::move(grayPixelShader);
+        m_transformBuffer = std::move(transformBuffer);
+
+        m_camera.SetViewSize(backBufferDescription.Width, backBufferDescription.Height);
 
         return S_OK;
     }
@@ -393,6 +422,7 @@ namespace D3D11ImageView
             m_context->ClearState();
         }
 
+        m_transformBuffer.Reset();
         m_imageSampler.Reset();
         m_imageView.Reset();
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
@@ -415,6 +445,9 @@ namespace D3D11ImageView
 
         m_context.Reset();
         m_device.Reset();
+
+        m_camera = Camera{};
+        m_fitToView = true;
     }
 
     HRESULT Engine::Render()
@@ -422,7 +455,7 @@ namespace D3D11ImageView
         if (!m_context || !m_swapChain || !m_renderTargetView ||
             !m_vertexShader || !m_pixelShader || !m_grayPixelShader ||
             !m_vertexBuffer || !m_inputLayout ||
-            !m_imageSampler)
+            !m_imageSampler || !m_transformBuffer)
         {
             return E_UNEXPECTED;
         }
@@ -463,6 +496,37 @@ namespace D3D11ImageView
         {
             return m_swapChain->Present(1, 0);
         }
+
+        const double viewWidth = static_cast<double>(description.Width);
+        const double viewHeight = static_cast<double>(description.Height);
+
+        if (viewWidth <= 0.0 || viewHeight <= 0.0)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const Point2D topLeft = m_camera.ImageToView({ 0.0, 0.0 });
+        const Point2D bottomRight = m_camera.ImageToView({ m_camera.GetImageWidth(), m_camera.GetImageHeight() });
+
+        // 뷰 픽셀 좌표를 NDC로 변환한다. w=1로 출력하며 NDC의 Y는 위쪽이 양수다.
+        const ImageTransform transform
+        {
+            static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
+            static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
+            static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
+            static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight)
+        };
+
+        m_context->UpdateSubresource(
+            m_transformBuffer.Get(),
+            0,
+            nullptr,
+            &transform,
+            0,
+            0);
+
+        ID3D11Buffer* transformBuffer = m_transformBuffer.Get();
+        m_context->VSSetConstantBuffers(0, 1, &transformBuffer);
 
         const UINT stride = static_cast<UINT>(sizeof(Vertex));
         const UINT offset = 0;
@@ -550,6 +614,13 @@ namespace D3D11ImageView
 
         m_renderTargetView = std::move(renderTargetView);
 
+        m_camera.SetViewSize(width, height);
+
+        if (m_imageView && m_fitToView)
+        {
+            m_camera.Fit();
+        }
+
         return S_OK;
     }
 
@@ -582,6 +653,32 @@ namespace D3D11ImageView
 
         m_imageView.Reset();
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
+        m_camera.SetImageSize(0, 0);
+        m_fitToView = true;
+    }
+
+    bool Engine::FitImage() noexcept
+    {
+        if (!m_imageView || !m_camera.Fit())
+        {
+            return false;
+        }
+
+        m_fitToView = true;
+
+        return true;
+    }
+
+    bool Engine::ActualSize() noexcept
+    {
+        if (!m_imageView || !m_camera.ActualSize())
+        {
+            return false;
+        }
+
+        m_fitToView = false;
+
+        return true;
     }
 
     HRESULT Engine::UploadImage(
@@ -673,6 +770,10 @@ namespace D3D11ImageView
         // 생성에 실패하면 현재 표시 중인 이미지를 유지한다.
         m_imageView = std::move(imageView);
         m_imageFormat = format;
+
+        m_camera.SetImageSize(width, height);
+        m_fitToView = true;
+        m_camera.Fit();
 
         return S_OK;
     }
