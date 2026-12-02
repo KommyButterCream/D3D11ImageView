@@ -46,6 +46,8 @@ namespace D3D11ImageView
 
         bool FitImage() noexcept;
         bool ActualSize() noexcept;
+        bool ZoomAt(Point2D viewPoint, double factor) noexcept;
+        bool PanBy(Point2D viewDelta) noexcept;
 
     private:
         HRESULT UploadImage(

@@ -18,6 +18,8 @@ namespace D3D11ImageView
 
 		bool Fit() noexcept;
 		bool ActualSize() noexcept;
+		bool ZoomAt(Point2D viewPoint, double factor) noexcept;
+		bool PanBy(Point2D viewDelta) noexcept;
 
 		Point2D ImageToView(Point2D imagePoint) const noexcept;
 		Point2D ViewToImage(Point2D viewPoint) const noexcept;
@@ -33,6 +35,9 @@ namespace D3D11ImageView
 		}
 
 	private:
+		static constexpr double MinZoom = 1.0 / 16384.0;
+		static constexpr double MaxZoom = 1024.0;
+
 		// 표시 영역 크기
 		double m_viewWidth = 0.0;
 		double m_viewHeight = 0.0;

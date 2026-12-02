@@ -509,6 +509,8 @@ namespace D3D11ImageView
         const Point2D bottomRight = m_camera.ImageToView({ m_camera.GetImageWidth(), m_camera.GetImageHeight() });
 
         // 뷰 픽셀 좌표를 NDC로 변환한다. w=1로 출력하며 NDC의 Y는 위쪽이 양수다.
+        // NDC X = 2 × 뷰 X / 뷰 너비 - 1
+        // NDC Y = 1 - 2 × 뷰 Y / 뷰 높이
         const ImageTransform transform
         {
             static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
@@ -676,6 +678,32 @@ namespace D3D11ImageView
             return false;
         }
 
+        m_fitToView = false;
+
+        return true;
+    }
+
+    bool Engine::ZoomAt(Point2D viewPoint, double factor) noexcept
+    {
+        if (!m_imageView || !m_camera.ZoomAt(viewPoint, factor))
+        {
+            return false;
+        }
+
+        // 수동으로 배율을 변경한 뒤에는 창 크기가 바뀌어도 자동 맞춤하지 않는다.
+        m_fitToView = false;
+
+        return true;
+    }
+
+    bool Engine::PanBy(Point2D viewDelta) noexcept
+    {
+        if (!m_imageView || !m_camera.PanBy(viewDelta))
+        {
+            return false;
+        }
+
+        // 직접 이동한 위치가 창 크기 변경으로 초기화되지 않도록 한다.
         m_fitToView = false;
 
         return true;

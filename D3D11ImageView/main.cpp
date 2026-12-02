@@ -2,6 +2,7 @@
 #define NOMINMAX
 
 #include <Windows.h> // for Win32 창 및 메시지 API
+#include <windowsx.h> // for GET_X_LPARAM, GET_Y_LPARAM
 #include <objbase.h> // for CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED
 
 
@@ -12,9 +13,19 @@
 #include <cstdio>    // for std::fprintf, stderr
 #include <cstdint> // for std::uint8_t
 #include <span>    // for std::span
+#include <cmath> // for std::pow
 
 namespace
 {
+    struct WindowState
+    {
+        // main 에서 소유하는 Engine을 빌려 사용
+        D3D11ImageView::Engine* m_engine = nullptr;
+
+        bool m_panning = false;
+        POINT m_lastMousePosition{};
+    };
+
     class ComApartment
     {
     public:
@@ -55,10 +66,37 @@ namespace
             operation, static_cast<unsigned long>(error));
     }
 
+    void UpdatePan(HWND window, WindowState& state, POINT currentPosition)
+    {
+        const D3D11ImageView::Point2D viewDelta
+        {
+            static_cast<double>(currentPosition.x) - static_cast<double>(state.m_lastMousePosition.x),
+            static_cast<double>(currentPosition.y) - static_cast<double>(state.m_lastMousePosition.y)
+        };
+
+        state.m_lastMousePosition = currentPosition;
+
+        if (state.m_engine != nullptr && state.m_engine->PanBy(viewDelta))
+        {
+            InvalidateRect(window, nullptr, FALSE);
+        }
+    }
+
+    void StopPan(HWND window, WindowState& state)
+    {
+        // ReleaseCapture 중 메시지가 다시 들어올 수 있으므로 상태를 먼저 정리
+        state.m_panning = false;
+
+        if (GetCapture() == window)
+        {
+            ReleaseCapture();
+        }
+    }
+
     LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
-        auto* engine = reinterpret_cast<D3D11ImageView::Engine*>(
-            GetWindowLongPtrW(window, GWLP_USERDATA));
+        auto* state = reinterpret_cast<WindowState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        auto* engine = state != nullptr ? state->m_engine : nullptr;
 
         switch (message)
         {
@@ -161,6 +199,154 @@ namespace
             return 0;
         }
 
+        case WM_MOUSEWHEEL:
+        {
+            if (engine == nullptr)
+            {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+
+            const int wheelDelta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (wheelDelta == 0)
+            {
+                return 0;
+            }
+
+            // 휠 메시지 위치는 화면 좌표이므로 클라이언트 좌표로 변환
+            POINT mousePoint = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+
+            if (!ScreenToClient(window, &mousePoint))
+            {
+                ReportError("ScreenToClient", GetLastError());
+                return 0;
+            }
+
+            RECT clientRect{};
+            if (!GetClientRect(window, &clientRect))
+            {
+                ReportError("GetClientRect", GetLastError());
+                return 0;
+            }
+
+            // 포커스 때문에 창 밖에서 전달된 휠 입력은 무시
+            if (!PtInRect(&clientRect, mousePoint))
+            {
+                return 0;
+            }
+
+            const D3D11ImageView::Point2D viewPoint
+            {
+                static_cast<double>(mousePoint.x),
+                static_cast<double>(mousePoint.y)
+            };
+
+            const double wheelSteps = static_cast<double>(wheelDelta) / WHEEL_DELTA;
+            const double factor = std::pow(1.2, wheelSteps);
+
+            if (engine->ZoomAt(viewPoint, factor))
+            {
+                InvalidateRect(window, nullptr, FALSE);
+            }
+
+            return 0;
+        }
+
+        case WM_RBUTTONDOWN:
+        {
+            if (state == nullptr || engine == nullptr)
+            {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+
+            SetFocus(window);
+            SetCapture(window);
+
+            // SetCapture의 반환값은 성공 여부가 아니라 이전 캡처 창이다.
+            if (GetCapture() != window)
+            {
+                state->m_panning = false;
+                return 0;
+            }
+
+            state->m_lastMousePosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+
+            state->m_panning = true;
+
+            return 0;
+        }
+
+        case WM_MOUSEMOVE:
+        {
+            if (state == nullptr || !state->m_panning)
+            {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+
+            if (GetCapture() != window || (wParam & MK_RBUTTON) == 0)
+            {
+                StopPan(window, *state);
+                return 0;
+            }
+
+            const POINT currentPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+
+            UpdatePan(window, *state, currentPosition);
+
+            return 0;
+        }
+
+        case WM_RBUTTONUP:
+        {
+            if (state != nullptr && state->m_panning)
+            {
+                if (GetCapture() == window)
+                {
+                    // 마지막 이동 메시지 이후 버튼을 놓은 위치까지 반영한다.
+                    const POINT currentPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+
+                    UpdatePan(window, *state, currentPosition);
+                }
+
+                StopPan(window, *state);
+            }
+
+            return 0;
+        }
+
+        case WM_CAPTURECHANGED:
+        {
+            // 다른 창이 캡처를 가져갔거나 캡처가 해제되면 드래그 상태 종료
+            // 캡처는 이미 해제되거나 다른 창으로 넘어간 상태다.
+            if (state != nullptr)
+            {
+                state->m_panning = false;
+            }
+
+            return 0;
+        }
+
+        case WM_CANCELMODE:
+        {
+            // 대화상자 표시 등으로 현재 입력 동작이 취소되면 종료
+            if (state != nullptr)
+            {
+                StopPan(window, *state);
+            }
+
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+
+        case WM_KILLFOCUS:
+        {
+            // 다른 창으로 포커스를 옮기면 종료
+            if (state != nullptr)
+            {
+                StopPan(window, *state);
+            }
+
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+
         case WM_ERASEBKGND:
             // 배경 전체를 D3D로 그리므로 GDI 배경 지우기를 생략한다.
             return 1;
@@ -171,7 +357,7 @@ namespace
             return 0;
 
         case WM_NCDESTROY:
-            // 창이 제거될 때 빌린 Engine 포인터도 지운다.
+            // 창이 제거될 때 빌린 창 상태 포인터도 지운다.
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             return DefWindowProcW(window, message, wParam, lParam);
 
@@ -196,6 +382,9 @@ int main()
     }
 
     D3D11ImageView::Engine engine;
+
+    WindowState windowState{};
+    windowState.m_engine = &engine;
 
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     if (instance == nullptr)
@@ -304,7 +493,7 @@ int main()
     const LONG_PTR previousValue = SetWindowLongPtrW(
         window,
         GWLP_USERDATA,
-        reinterpret_cast<LONG_PTR>(&engine));
+        reinterpret_cast<LONG_PTR>(&windowState));
 
     if (previousValue == 0)
     {
