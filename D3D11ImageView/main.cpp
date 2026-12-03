@@ -9,6 +9,8 @@
 #include "Engine.h"
 #include "ImageData.h"
 #include "ImageLoader.h"
+#include "FrameClock.h"
+#include "PanVelocity.h"
 
 #include <cstdio>    // for std::fprintf, stderr
 #include <cstdint> // for std::uint8_t
@@ -19,11 +21,26 @@ namespace
 {
     struct WindowState
     {
-        // main 에서 소유하는 Engine을 빌려 사용
+        // main에서 소유하는 Engine을 빌려 사용
         D3D11ImageView::Engine* m_engine = nullptr;
 
+        // 새로 그릴 필요가 있으면 활성화, WM_PAINT, 리사이즈, 애니메이션 등에서 활성화
+        bool m_renderRequested = true;
+        
+        // 다음 프레임을 시작할 준비 신호가 확인되면 활성화, DXGI 핸들 대기에 성공한 코드에서 활성화
+        bool m_frameReady = false;
+        
         bool m_panning = false;
+        bool m_inSizeMove = false; // 창 이동·크기 변경 중인가. 타이머 경로에서 사용
+        bool m_occluded = false; // 이전 Present에서 표시 중단 상태를 받았는가
+        ULONGLONG m_nextOcclusionCheck = 0; // 표시 재개 여부를 다시 확인할 시각
+
         POINT m_lastMousePosition{};
+
+        D3D11ImageView::PanVelocity m_panVelocity;
+
+        D3D11ImageView::FrameClock m_frameClock;
+        bool m_clockRunning = false; // 연속 업데이트의 시간 측정을 시작했는가
     };
 
     class ComApartment
@@ -58,12 +75,131 @@ namespace
     };
 
     constexpr wchar_t WindowClassName[] = L"D3D11ImageView";
+    constexpr UINT_PTR SizeMoveTimerId = 1;
+    constexpr UINT SizeMoveTimerIntervalMs = 16;
+    constexpr ULONGLONG OcclusionCheckIntervalMs = 100;
 
     void ReportError(const char* operation, DWORD error)
     {
         // 정리 작업으로 오류 코드가 바뀌기 전에 실패 지점에서 GetLastError를 전달한다.
         std::fprintf(stderr, "%s failed (Win32 error %lu).\n",
             operation, static_cast<unsigned long>(error));
+    }
+
+    HRESULT TryRender(HWND window, WindowState& state)
+    {
+        if (state.m_engine == nullptr || !IsWindowVisible(window) || IsIconic(window))
+        {
+            // Engine 준비 X, 창이 숨김 상태, 창이 최소화 상태면 그리지 않는다.
+            state.m_clockRunning = false;
+            return S_OK;
+        }
+
+        if (state.m_occluded)
+        {
+            state.m_clockRunning = false;
+
+            const ULONGLONG now = GetTickCount64();
+            if (now < state.m_nextOcclusionCheck)
+            {
+                // 재확인 시각이 아직 안 됨
+                return S_OK;
+            }
+
+            const HRESULT result = state.m_engine->TestPresent();
+
+            if (result == DXGI_STATUS_OCCLUDED)
+            {
+                // 여전히 표시 중단이므로 다음 확인 시각을 100ms 뒤로 설정하고 반환
+                state.m_nextOcclusionCheck = now + OcclusionCheckIntervalMs;
+                return S_OK;
+            }
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            // 표시 가능한 상태가 되었으므로 플래그 업데이트
+            state.m_occluded = false;
+            state.m_renderRequested = true;
+        }
+
+        if (!state.m_renderRequested)
+        {
+            // 그릴 요청이 없으면 종료
+            state.m_clockRunning = false;
+            return S_OK;
+        }
+
+        if (!state.m_clockRunning)
+        {
+            // 처음 시작하는 업데이트인 경우 시간 리셋
+            state.m_frameClock.Reset();
+            state.m_clockRunning = true;
+        }
+
+        // 같은 프레임에 대해 신호를 두 번 기다리지 않도록 함
+        if (!state.m_frameReady)
+        {
+            // 프레임 준비가 안 됐다면 즉시 확인
+            const HANDLE handle = state.m_engine->GetFrameLatencyWaitableObject();
+            const DWORD result = WaitForSingleObject(handle, 0);
+
+            if (result == WAIT_TIMEOUT)
+            {
+                // 지금은 준비되지 않음
+                return S_OK;
+            }
+            if (result == WAIT_FAILED)
+            {
+                // 대기 API 오류
+                return HRESULT_FROM_WIN32(GetLastError());
+            }
+            if (result != WAIT_OBJECT_0)
+            {
+                // 오류
+                return E_FAIL;
+            }
+            
+            // 프레임 준비 완료
+            state.m_frameReady = true;
+        }
+        
+        // 여기까지 온 경우면 이번 프레임을 실행할 조건이 갖춰진 것
+
+        const double deltaSeconds = state.m_frameClock.Tick();
+
+        // 업데이트나 렌더링 도중 발생하는 새 요청을 유지하도록 먼저 지운다.
+        state.m_renderRequested = false;
+        state.m_frameReady = false;
+
+        // 다음 프레임도 그려야 하는 경우 true, 아니면 false
+        const bool needsNextFrame = state.m_engine->Update(deltaSeconds);
+
+        if (needsNextFrame)
+        {
+            state.m_renderRequested = true;
+        }
+        else
+        {
+            // 연속 업데이트가 끝났으므로 다음 시작 시 기준 시간을 다시 잡는다.
+            state.m_clockRunning = false;
+        }
+
+        // 현재 프레임을 그린다.
+        const HRESULT result = state.m_engine->Render();
+
+        if (result == DXGI_STATUS_OCCLUDED)
+        {
+            state.m_occluded = true;
+            state.m_renderRequested = true;
+            state.m_nextOcclusionCheck = GetTickCount64() + OcclusionCheckIntervalMs;
+
+            return S_OK;
+        }
+
+        return result;
     }
 
     void UpdatePan(HWND window, WindowState& state, POINT currentPosition)
@@ -76,6 +212,12 @@ namespace
 
         state.m_lastMousePosition = currentPosition;
 
+        state.m_panVelocity.AddSample(
+            {
+                static_cast<double>(currentPosition.x),
+                static_cast<double>(currentPosition.y)
+            });
+
         if (state.m_engine != nullptr && state.m_engine->PanBy(viewDelta))
         {
             InvalidateRect(window, nullptr, FALSE);
@@ -86,11 +228,25 @@ namespace
     {
         // ReleaseCapture 중 메시지가 다시 들어올 수 있으므로 상태를 먼저 정리
         state.m_panning = false;
+        state.m_panVelocity.Reset();
 
         if (GetCapture() == window)
         {
             ReleaseCapture();
         }
+    }
+
+    void CancelInteraction(HWND window, WindowState& state)
+    {
+        StopPan(window, state);
+        if (state.m_engine != nullptr)
+        {
+            state.m_engine->StopAnimation();
+        }
+
+        // 다음 조작은 새 시간 기준으로 시작하고 현재 카메라 상태를 다시 그린다.
+        state.m_clockRunning = false;
+        state.m_renderRequested = true;
     }
 
     LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -105,24 +261,13 @@ namespace
             PAINTSTRUCT paint{};
             BeginPaint(window, &paint);
 
-            HRESULT result = S_OK;
-
-            if (engine != nullptr && !IsIconic(window))
+            if (state != nullptr)
             {
-                result = engine->Render();
+                // 실제 렌더링은 프레임 준비를 확인한 TryRender에서 수행한다.
+                state->m_renderRequested = true;
             }
 
-            // 렌더링 실패 여부와 관계없이 페인트 처리를 마무리한다.
             EndPaint(window, &paint);
-
-            if (FAILED(result))
-            {
-                std::fprintf(stderr,
-                    "Rendering failed (HRESULT: 0x%08lX).\n",
-                    static_cast<unsigned long>(result));
-
-                PostQuitMessage(1);
-            }
 
             return 0;
         }
@@ -130,8 +275,14 @@ namespace
         case WM_SIZE:
         {
             // 창 생성 중에는 아직 Engine이 연결되지 않을 수 있다.
-            if (engine == nullptr || wParam == SIZE_MINIMIZED)
+            if (state == nullptr || engine == nullptr)
             {
+                return 0;
+            }
+
+            if (wParam == SIZE_MINIMIZED)
+            {
+                CancelInteraction(window, *state);
                 return 0;
             }
 
@@ -162,7 +313,8 @@ namespace
                 return 0;
             }
 
-            // 새 백 버퍼는 다시 그려야 하므로 전체 영역의 갱신을 요청한다.
+            // WM_PAINT가 처리되기 전에도 타이머가 새 크기로 그릴 수 있게 한다.
+            state->m_renderRequested = true;
             InvalidateRect(window, nullptr, FALSE);
             return 0;
         }
@@ -193,7 +345,7 @@ namespace
 
             if (updated)
             {
-                // Camera 변경 결과는 다음 WM_PAINT에서 화면에 반영한다.
+                // Camera 변경 결과를 화면에 반영하도록 갱신을 요청한다.
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
@@ -240,8 +392,11 @@ namespace
                 static_cast<double>(mousePoint.y)
             };
 
+            
             const double wheelSteps = static_cast<double>(wheelDelta) / WHEEL_DELTA;
-            const double factor = std::pow(1.2, wheelSteps);
+            
+            // 휠 한 칸에 확대, 축소되는 양
+            const double factor = std::pow(1.15, wheelSteps);
 
             if (engine->ZoomAt(viewPoint, factor))
             {
@@ -268,7 +423,17 @@ namespace
                 return 0;
             }
 
+            engine->StopAnimation();
+            state->m_clockRunning = false;
             state->m_lastMousePosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+
+            state->m_panVelocity.Reset();
+            state->m_panVelocity.AddSample(
+                {
+                    static_cast<double>(state->m_lastMousePosition.x),
+                    static_cast<double>(state->m_lastMousePosition.y)
+                }
+            );
 
             state->m_panning = true;
 
@@ -297,17 +462,37 @@ namespace
 
         case WM_RBUTTONUP:
         {
-            if (state != nullptr && state->m_panning)
+            if (state == nullptr || !state->m_panning)
             {
-                if (GetCapture() == window)
-                {
-                    // 마지막 이동 메시지 이후 버튼을 놓은 위치까지 반영한다.
-                    const POINT currentPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+                return 0;
+            }
 
-                    UpdatePan(window, *state, currentPosition);
-                }
-
+            if (GetCapture() != window)
+            {
                 StopPan(window, *state);
+                return 0;
+            }
+
+            const POINT currentPosition
+            {
+                GET_X_LPARAM(lParam),
+                GET_Y_LPARAM(lParam)
+            };
+
+            // 버튼을 놓은 위치와 시각까지 속도 계산에 포함한다.
+            UpdatePan(window, *state, currentPosition);
+
+            const D3D11ImageView::Point2D releaseVelocity = state->m_panVelocity.GetVelocity();
+
+            // 기록을 지우기 전에 구한 속도는 지역 변수에 보관되어 있다.
+            StopPan(window, *state);
+
+            if (engine != nullptr && engine->StartPanInertia(releaseVelocity))
+            {
+                // 드래그 시간과 분리해서 관성의 시간 측정을 시작한다.
+                state->m_clockRunning = false;
+                state->m_renderRequested = true;
+                InvalidateRect(window, nullptr, FALSE);
             }
 
             return 0;
@@ -320,6 +505,7 @@ namespace
             if (state != nullptr)
             {
                 state->m_panning = false;
+                state->m_panVelocity.Reset();
             }
 
             return 0;
@@ -330,7 +516,7 @@ namespace
             // 대화상자 표시 등으로 현재 입력 동작이 취소되면 종료
             if (state != nullptr)
             {
-                StopPan(window, *state);
+                CancelInteraction(window, *state);
             }
 
             return DefWindowProcW(window, message, wParam, lParam);
@@ -341,10 +527,76 @@ namespace
             // 다른 창으로 포커스를 옮기면 종료
             if (state != nullptr)
             {
-                StopPan(window, *state);
+                CancelInteraction(window, *state);
             }
 
             return DefWindowProcW(window, message, wParam, lParam);
+        }
+
+        case WM_SHOWWINDOW:
+        {
+            if (state != nullptr)
+            {
+                if (wParam == FALSE)
+                {
+                    CancelInteraction(window, *state);
+                }
+                else
+                {
+                    state->m_clockRunning = false;
+                    state->m_renderRequested = true;
+                    InvalidateRect(window, nullptr, FALSE);
+                }
+            }
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+
+        case WM_ENTERSIZEMOVE:
+        {
+            if (state != nullptr)
+            {
+                state->m_inSizeMove = true;
+                if (SetTimer(window, SizeMoveTimerId, SizeMoveTimerIntervalMs, nullptr) == 0)
+                {
+                    state->m_inSizeMove = false;
+                    std::fprintf(stderr, "Size-move timer creation failed.\n");
+                    PostQuitMessage(1);
+                }
+            }
+            return 0;
+        }
+
+        case WM_TIMER:
+        {
+            if (wParam != SizeMoveTimerId)
+            {
+                return DefWindowProcW(window, message, wParam, lParam);
+            }
+            if (state != nullptr && state->m_inSizeMove)
+            {
+                const HRESULT result = TryRender(window, *state);
+                if (FAILED(result))
+                {
+                    KillTimer(window, SizeMoveTimerId);
+                    state->m_inSizeMove = false;
+                    std::fprintf(stderr, "Rendering failed (HRESULT: 0x%08lX).\n",
+                        static_cast<unsigned long>(result));
+                    PostQuitMessage(1);
+                }
+            }
+            return 0;
+        }
+
+        case WM_EXITSIZEMOVE:
+        {
+            KillTimer(window, SizeMoveTimerId);
+            if (state != nullptr)
+            {
+                state->m_inSizeMove = false;
+                state->m_renderRequested = true;
+            }
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
         }
 
         case WM_ERASEBKGND:
@@ -352,6 +604,7 @@ namespace
             return 1;
 
         case WM_DESTROY:
+            KillTimer(window, SizeMoveTimerId);
             // WM_QUIT은 창에 전달되지 않고 스레드의 메시지 루프를 종료한다.
             PostQuitMessage(0);
             return 0;
@@ -382,6 +635,8 @@ int main()
     }
 
     D3D11ImageView::Engine engine;
+    engine.SetZoomAnimationEnabled(true);
+    engine.SetPanInertiaEnabled(true);
 
     WindowState windowState{};
     windowState.m_engine = &engine;
@@ -514,26 +769,96 @@ int main()
     InvalidateRect(window, nullptr, FALSE);
     UpdateWindow(window);
 
+    const HANDLE frameLatencyWaitableObject = engine.GetFrameLatencyWaitableObject();
+
     MSG message{};
     int exitCode = 0;
-    for (;;)
+    bool running = true;
+
+    while (running)
     {
-        // GetMessage는 메시지 수신(양수), WM_QUIT(0), 오류(-1)를 구분해야 한다.
-        const BOOL result = GetMessageW(&message, nullptr, 0, 0);
-        if (result == -1)
+        // 대기 중 도착한 입력까지 반영한 뒤 렌더링 여부를 판단한다.
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
         {
-            ReportError("GetMessageW", GetLastError());
-            exitCode = 1;
-            break;
+            if (message.message == WM_QUIT)
+            {
+                exitCode = static_cast<int>(message.wParam);
+                running = false;
+                break;
+            }
+
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
         }
-        if (result == 0)
+
+        if (!running)
         {
-            exitCode = static_cast<int>(message.wParam);
             break;
         }
 
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+        const HRESULT renderResult = TryRender(window, windowState);
+        if (FAILED(renderResult))
+        {
+            std::fprintf(stderr, "Rendering failed (HRESULT: 0x%08lX).\n",
+                static_cast<unsigned long>(renderResult));
+            exitCode = 1;
+            break;
+        }
+
+        const bool canRender = IsWindowVisible(window) && !IsIconic(window);
+        const bool waitForFrame = canRender && !windowState.m_occluded &&
+            windowState.m_renderRequested && !windowState.m_frameReady;
+
+        // 1: 프레임 준비 신호와 메시지를 함께 기다림.
+        // 0 : 프레임 신호는 기다리지 않고 메시지만 기다림.
+        const DWORD handleCount = waitForFrame ? 1u : 0u;
+        DWORD timeout = INFINITE;
+        if (canRender && windowState.m_occluded)
+        {
+            const ULONGLONG now = GetTickCount64();
+
+            timeout = now >= windowState.m_nextOcclusionCheck
+                ? 0u : static_cast<DWORD>(windowState.m_nextOcclusionCheck - now);
+        }
+
+        // 프레임 준비 신호 또는 메시지를 기다리는 곳
+        const DWORD waitResult = MsgWaitForMultipleObjectsEx(
+            handleCount,
+            handleCount != 0 ? &frameLatencyWaitableObject : nullptr,
+            timeout,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE);
+
+        if (waitResult == WAIT_FAILED)
+        {
+            ReportError("MsgWaitForMultipleObjectsEx", GetLastError());
+            exitCode = 1;
+            break;
+        }
+
+        if (handleCount == 1 && waitResult == WAIT_OBJECT_0)
+        {
+            // 프레임 준비 신호로 대기에서 깨어남.
+            // 즉시 그리지 않고 루프 처음으로 돌아가 최신 입력부터 처리한다.
+            windowState.m_frameReady = true;
+        }
+        else if (waitResult == WAIT_OBJECT_0 + handleCount)
+        {
+            // 메시지가 도착했으므로 다음 반복에서 처리한다.
+        }
+        else if (waitResult == WAIT_TIMEOUT)
+        {
+            // 다음 반복의 TryRender에서 표시 재개 여부를 확인한다.
+        }
+        else
+        {
+            std::fprintf(stderr,
+                "Unexpected wait result: %lu.\n",
+                static_cast<unsigned long>(waitResult));
+
+            exitCode = 1;
+            break;
+        }
     }
 
     // 오류로 루프를 빠져나왔다면 창이 아직 남아 있을 수 있다.

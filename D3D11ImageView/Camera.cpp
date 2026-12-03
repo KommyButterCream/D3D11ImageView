@@ -52,6 +52,16 @@ namespace D3D11ImageView
 
 	bool Camera::ZoomAt(Point2D viewPoint, double factor) noexcept
 	{
+		if (!std::isfinite(factor) || factor <= 0.0 || factor == 1.0)
+		{
+			return false;
+		}
+
+		return SetZoomAt(viewPoint, m_zoom * factor);
+	}
+
+	bool Camera::SetZoomAt(Point2D viewPoint, double zoom) noexcept
+	{
 		if (m_imageWidth <= 0.0 || m_imageHeight <= 0.0 ||
 			m_viewWidth <= 0.0 || m_viewHeight <= 0.0)
 		{
@@ -60,43 +70,30 @@ namespace D3D11ImageView
 
 		if (!std::isfinite(viewPoint.m_x) ||
 			!std::isfinite(viewPoint.m_y) ||
-			!std::isfinite(factor) ||
-			factor <= 0.0)
+			!std::isfinite(zoom) ||
+			zoom <= 0.0)
 		{
 			return false;
 		}
 
-		if (factor == 1.0)
-		{
-			return false;
-		}
-
-		const double requestedZoom = m_zoom * factor;
-
-		if (!std::isfinite(requestedZoom))
-		{
-			return false;
-		}
-
-		const double nextZoom = std::clamp(requestedZoom, MinZoom, MaxZoom);
+		const double nextZoom = std::clamp(zoom, MinZoom, MaxZoom);
 
 		if (nextZoom == m_zoom)
 		{
 			return false;
 		}
 
-		// 배율 변경 전의 기준 위치 아래의 이미지 좌표를 기억
+		// 배율을 바꾸기 전 기준점 아래의 이미지 좌표를 기억한다.
 		const Point2D imageBefore = ViewToImage(viewPoint);
 
 		m_zoom = nextZoom;
 
-		// 중심을 그대로 두고 배율만 변경했을 때의 이미지 좌표
 		const Point2D imageAfter = ViewToImage(viewPoint);
 
-		// 같은 이미지 지점이 기준 위치 아래에 남도록 중심을 보정
+		// 같은 이미지 지점이 기준점 아래에 유지되도록 중심을 보정한다.
 		m_center.m_x += imageBefore.m_x - imageAfter.m_x;
 		m_center.m_y += imageBefore.m_y - imageAfter.m_y;
-	
+
 		return true;
 	}
 

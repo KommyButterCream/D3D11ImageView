@@ -19,10 +19,16 @@ namespace D3D11ImageView
 		bool Fit() noexcept;
 		bool ActualSize() noexcept;
 		bool ZoomAt(Point2D viewPoint, double factor) noexcept;
+		bool SetZoomAt(Point2D viewPoint, double zoom) noexcept;
 		bool PanBy(Point2D viewDelta) noexcept;
 
 		Point2D ImageToView(Point2D imagePoint) const noexcept;
 		Point2D ViewToImage(Point2D viewPoint) const noexcept;
+
+		double GetZoom() const noexcept
+		{
+			return m_zoom;
+		}
 
 		double GetImageWidth() const noexcept
 		{
