@@ -1,95 +1,19 @@
 #include "Engine.h"
-#include "ImageShaderSource.h"
+#include "ImageLayer.h"
+#include "FrameContext.h"
 
-#include <d3dcompiler.h> // for D3DCompile, D3DCOMPILE_* 플래그
-#include <cstdio>       // for std::fprintf, std::fwrite, stderr
-#include <utility>      // for std::move
-#include <cstddef> // for offsetof
-#include <iterator> // for std::size
-#include <cstdint> // for std::uint8_t
+#include <memory>    // for std::unique_ptr, std::make_unique
+#include <vector>    // for std::vector
+#include <utility>   // for std::move
+#include <cstdint>   // for std::uint8_t
+#include <span>      // for std::span
 #include <algorithm> // for std::min
 #include <cmath>     // for std::isfinite, std::lerp, std::hypot, std::exp, std::expm1, std::log
 
 #pragma comment(lib, "D3D11.lib")
-#pragma comment(lib, "D3DCompiler.lib")
 
 namespace D3D11ImageView
 {
-    struct Vertex
-    {
-        float x;
-        float y;
-        float u;
-        float v;
-    };
-
-    struct ImageTransform
-    {
-        float m_scaleX;
-        float m_scaleY;
-        float m_offsetX;
-        float m_offsetY;
-    };
-
-    static_assert(sizeof(ImageTransform) == 16);
-
-    HRESULT CompileImageShader(
-        const char* entryPoint,
-        const char* target,
-        Microsoft::WRL::ComPtr<ID3DBlob>& bytecode)
-    {
-        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
-
-#if defined(_DEBUG)
-        flags |= D3DCOMPILE_DEBUG;
-        flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
-#else
-        flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
-#endif
-        Microsoft::WRL::ComPtr<ID3DBlob> compiled;
-        Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;
-
-        const HRESULT result = D3DCompile(
-            ImageShaderSource,
-            sizeof(ImageShaderSource) - 1,
-            "ImageShaderSource",
-            nullptr,
-            nullptr,
-            entryPoint,
-            target,
-            flags,
-            0,
-            compiled.GetAddressOf(),
-            diagnostics.GetAddressOf());
-
-        if (diagnostics)
-        {
-            std::fprintf(stderr, "Shader diagnostics [%s]:\n", entryPoint);
-
-            std::fwrite(
-                diagnostics->GetBufferPointer(),
-                1,
-                diagnostics->GetBufferSize(),
-                stderr);
-
-            std::fprintf(stderr, "\n");
-        }
-
-        if (FAILED(result))
-        {
-            std::fprintf(stderr,
-                "Shader compilation failed [%s] (HRESULT: 0x%08lX).\n",
-                entryPoint,
-                static_cast<unsigned long>(result));
-
-            return result;
-        }
-
-        bytecode = std::move(compiled);
-
-        return S_OK;
-    }
-
     Engine::~Engine() noexcept
     {
         Shutdown();
@@ -232,186 +156,22 @@ namespace D3D11ImageView
             return result;
         }
 
-        Microsoft::WRL::ComPtr<ID3DBlob> vertexShaderBytecode;
-
-        result = CompileImageShader("VSMain", "vs_5_0", vertexShaderBytecode);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3DBlob> pixelShaderBytecode;
-
-        result = CompileImageShader("PSMain", "ps_5_0", pixelShaderBytecode);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3D11VertexShader> vertexShader;
-
-        result = device->CreateVertexShader(
-            vertexShaderBytecode->GetBufferPointer(),
-            vertexShaderBytecode->GetBufferSize(),
-            nullptr,
-            vertexShader.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> pixelShader;
-
-        result = device->CreatePixelShader(
-            pixelShaderBytecode->GetBufferPointer(),
-            pixelShaderBytecode->GetBufferSize(),
-            nullptr,
-            pixelShader.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3DBlob> grayPixelShaderBytecode;
-
-        result = CompileImageShader(
-            "PSGrayMain",
-            "ps_5_0",
-            grayPixelShaderBytecode);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> grayPixelShader;
-
-        result = device->CreatePixelShader(
-            grayPixelShaderBytecode->GetBufferPointer(),
-            grayPixelShaderBytecode->GetBufferSize(),
-            nullptr,
-            grayPixelShader.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 위치는 이미지 사각형 안에서의 비율이며, Y는 아래쪽이 양수다.
-        constexpr Vertex vertices[] =
-        {
-            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
-            { 0.0f, 0.0f, 0.0f, 0.0f },
-            { 1.0f, 0.0f, 1.0f, 0.0f },
-            { 0.0f, 1.0f, 0.0f, 1.0f },
-
-            // 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
-            { 0.0f, 1.0f, 0.0f, 1.0f },
-            { 1.0f, 0.0f, 1.0f, 0.0f },
-            { 1.0f, 1.0f, 1.0f, 1.0f }
-        };
-
-        D3D11_BUFFER_DESC bufferDescription{};
-        bufferDescription.ByteWidth = static_cast<UINT>(sizeof(vertices));
-        bufferDescription.Usage = D3D11_USAGE_IMMUTABLE;
-        bufferDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-
-        D3D11_SUBRESOURCE_DATA initialData{};
-        initialData.pSysMem = vertices;
-
-        Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
-
-        result = device->CreateBuffer(
-            &bufferDescription,
-            &initialData,
-            vertexBuffer.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        const D3D11_INPUT_ELEMENT_DESC inputElements[] =
-        {
-            {
-                "POSITION",
-                0,
-                DXGI_FORMAT_R32G32_FLOAT,
-                0,
-                static_cast<UINT>(offsetof(Vertex, x)),
-                D3D11_INPUT_PER_VERTEX_DATA,
-                0
-            },
-            {
-                "TEXCOORD",
-                0,
-                DXGI_FORMAT_R32G32_FLOAT,
-                0,
-                static_cast<UINT>(offsetof(Vertex, u)),
-                D3D11_INPUT_PER_VERTEX_DATA,
-                0
-            }
-        };
-
-        Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
-
-        result = device->CreateInputLayout(
-            inputElements,
-            static_cast<UINT>(std::size(inputElements)),
-            vertexShaderBytecode->GetBufferPointer(),
-            vertexShaderBytecode->GetBufferSize(),
-            inputLayout.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-        
-        
-
-        D3D11_SAMPLER_DESC samplerDescription{};
-
-        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-        samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-        samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-        samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-        samplerDescription.MipLODBias = 0.0f;
-        samplerDescription.MaxAnisotropy = 1;
-        samplerDescription.ComparisonFunc = D3D11_COMPARISON_NEVER;
-        samplerDescription.MinLOD = 0.0f;
-        samplerDescription.MaxLOD = 0.0f;
-
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> imageSampler;
-
-        result = device->CreateSamplerState(
-            &samplerDescription,
-            imageSampler.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
         D3D11_TEXTURE2D_DESC backBufferDescription{};
         backBuffer->GetDesc(&backBufferDescription);
 
-        D3D11_BUFFER_DESC transformDescription{};
-        transformDescription.ByteWidth = static_cast<UINT>(sizeof(ImageTransform));
-        transformDescription.Usage = D3D11_USAGE_DEFAULT;
-        transformDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        auto imageLayer = std::make_unique<ImageLayer>();
 
-        Microsoft::WRL::ComPtr<ID3D11Buffer> transformBuffer;
-
-        result = device->CreateBuffer(&transformDescription, nullptr, transformBuffer.GetAddressOf());
+        result = imageLayer->Initialize(*device.Get());
 
         if (FAILED(result))
         {
             return result;
         }
+
+        std::vector<std::unique_ptr<Layer>> layers;
+
+        ImageLayer* imageLayerPointer = imageLayer.get();
+        layers.push_back(std::move(imageLayer));
 
         const HANDLE frameLatencyWaitableObject = swapChain2->GetFrameLatencyWaitableObject();
 
@@ -427,15 +187,8 @@ namespace D3D11ImageView
         m_swapChain = std::move(swapChain2);
         m_renderTargetView = std::move(renderTargetView);
 
-        m_vertexShader = std::move(vertexShader);
-        m_pixelShader = std::move(pixelShader);
-        m_vertexBuffer = std::move(vertexBuffer);
-        m_inputLayout = std::move(inputLayout);
-
-        m_imageSampler = std::move(imageSampler);
-
-        m_grayPixelShader = std::move(grayPixelShader);
-        m_transformBuffer = std::move(transformBuffer);
+        m_layers = std::move(layers);
+        m_imageLayer = imageLayerPointer;
 
         m_camera.SetViewSize(backBufferDescription.Width, backBufferDescription.Height);
 
@@ -445,23 +198,21 @@ namespace D3D11ImageView
     void Engine::Shutdown() noexcept
     {
         StopAnimation();
+
         if (m_context)
         {
             // 컨텍스트에 연결된 자원 참조와 렌더링 상태를 해제한다.
             m_context->ClearState();
         }
 
-        m_transformBuffer.Reset();
-        m_imageSampler.Reset();
-        m_imageView.Reset();
-        m_imageFormat = DXGI_FORMAT_UNKNOWN;
+        m_imageLayer = nullptr;
 
-        m_inputLayout.Reset();
-        m_vertexBuffer.Reset();
+        for (auto& layer : m_layers)
+        {
+            layer->Shutdown();
+        }
 
-        m_grayPixelShader.Reset();
-        m_pixelShader.Reset();
-        m_vertexShader.Reset();
+        m_layers.clear();
 
         m_renderTargetView.Reset();
 
@@ -582,10 +333,7 @@ namespace D3D11ImageView
 
     HRESULT Engine::Render()
     {
-        if (!m_context || !m_swapChain || !m_renderTargetView ||
-            !m_vertexShader || !m_pixelShader || !m_grayPixelShader ||
-            !m_vertexBuffer || !m_inputLayout ||
-            !m_imageSampler || !m_transformBuffer)
+        if (!m_context || !m_swapChain || !m_renderTargetView)
         {
             return E_UNEXPECTED;
         }
@@ -622,77 +370,33 @@ namespace D3D11ImageView
 
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
 
-        if (!m_imageView)
-        {
-            return m_swapChain->Present(1, 0);
-        }
-
-        const double viewWidth = static_cast<double>(description.Width);
-        const double viewHeight = static_cast<double>(description.Height);
-
-        if (viewWidth <= 0.0 || viewHeight <= 0.0)
+        if (description.Width == 0 || description.Height == 0)
         {
             return E_UNEXPECTED;
         }
 
-        const Point2D topLeft = m_camera.ImageToView({ 0.0, 0.0 });
-        const Point2D bottomRight = m_camera.ImageToView({ m_camera.GetImageWidth(), m_camera.GetImageHeight() });
-
-        // 뷰 픽셀 좌표를 NDC로 변환한다. w=1로 출력하며 NDC의 Y는 위쪽이 양수다.
-        // NDC X = 2 × 뷰 X / 뷰 너비 - 1
-        // NDC Y = 1 - 2 × 뷰 Y / 뷰 높이
-        const ImageTransform transform
+        const FrameContext frameContext
         {
-            static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
-            static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
-            static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
-            static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight)
+            *m_context.Get(),
+            m_camera,
+            description.Width,
+            description.Height
         };
 
-        m_context->UpdateSubresource(
-            m_transformBuffer.Get(),
-            0,
-            nullptr,
-            &transform,
-            0,
-            0);
+        for (const auto& layer : m_layers)
+        {
+            if (!layer->IsVisible())
+            {
+                continue;
+            }
 
-        ID3D11Buffer* transformBuffer = m_transformBuffer.Get();
-        m_context->VSSetConstantBuffers(0, 1, &transformBuffer);
+            const HRESULT renderResult = layer->Render(frameContext);
 
-        const UINT stride = static_cast<UINT>(sizeof(Vertex));
-        const UINT offset = 0;
-
-        ID3D11Buffer* vertexBuffer = m_vertexBuffer.Get();
-
-        m_context->IASetVertexBuffers(
-            0,
-            1,
-            &vertexBuffer,
-            &stride,
-            &offset);
-
-        m_context->IASetInputLayout(m_inputLayout.Get());
-
-        m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-        m_context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
-
-        ID3D11PixelShader* pixelShader =
-            m_imageFormat == DXGI_FORMAT_R8_UNORM
-            ? m_grayPixelShader.Get()
-            : m_pixelShader.Get();
-
-        m_context->PSSetShader(pixelShader, nullptr, 0);
-
-        ID3D11ShaderResourceView* imageView = m_imageView.Get();
-        m_context->PSSetShaderResources(0, 1, &imageView);
-
-        ID3D11SamplerState* imageSampler = m_imageSampler.Get();
-        m_context->PSSetSamplers(0, 1, &imageSampler);
-
-        // 정점 세 개씩 삼각형 두 개를 그린다.
-        m_context->Draw(6, 0);
+            if (FAILED(renderResult))
+            {
+                return renderResult;
+            }
+        }
 
         return m_swapChain->Present(1, 0);
     }
@@ -750,12 +454,17 @@ namespace D3D11ImageView
 
         m_camera.SetViewSize(width, height);
 
-        if (m_imageView && m_fitToView)
+        if (HasImage() && m_fitToView)
         {
             m_camera.Fit();
         }
 
         return S_OK;
+    }
+
+    bool Engine::HasImage() const noexcept
+    {
+        return m_imageLayer != nullptr && m_imageLayer->HasImage();
     }
 
     HRESULT Engine::SetImageBGRA8(
@@ -779,22 +488,19 @@ namespace D3D11ImageView
     void Engine::ClearImage() noexcept
     {
         StopAnimation();
-        if (m_context)
+
+        if (m_imageLayer != nullptr)
         {
-            // 컨텍스트도 SRV 참조를 보유하므로 텍스처 슬롯 연결을 해제한다.
-            ID3D11ShaderResourceView* emptyView = nullptr;
-            m_context->PSSetShaderResources(0, 1, &emptyView);
+            m_imageLayer->ClearImage();
         }
 
-        m_imageView.Reset();
-        m_imageFormat = DXGI_FORMAT_UNKNOWN;
         m_camera.SetImageSize(0, 0);
         m_fitToView = true;
     }
 
     bool Engine::FitImage() noexcept
     {
-        if (!m_imageView || !m_camera.Fit())
+        if (!HasImage() || !m_camera.Fit())
         {
             return false;
         }
@@ -805,9 +511,25 @@ namespace D3D11ImageView
         return true;
     }
 
+    bool Engine::SetImageVisible(bool visible) noexcept
+    {
+        if (m_imageLayer == nullptr || m_imageLayer->IsVisible() == visible)
+        {
+            return false;
+        }
+
+        m_imageLayer->SetVisible(visible);
+        return true;
+    }
+
+    bool Engine::IsImageVisible() const noexcept
+    {
+        return m_imageLayer != nullptr && m_imageLayer->IsVisible();
+    }
+
     bool Engine::ActualSize() noexcept
     {
-        if (!m_imageView || !m_camera.ActualSize())
+        if (!HasImage() || !m_camera.ActualSize())
         {
             return false;
         }
@@ -820,7 +542,7 @@ namespace D3D11ImageView
 
     bool Engine::ZoomAt(Point2D viewPoint, double factor) noexcept
     {
-        if (!m_imageView ||
+        if (!HasImage() ||
             !std::isfinite(viewPoint.m_x) ||
             !std::isfinite(viewPoint.m_y) ||
             !std::isfinite(factor) ||
@@ -882,7 +604,7 @@ namespace D3D11ImageView
 
     bool Engine::PanBy(Point2D viewDelta) noexcept
     {
-        if (!m_imageView || !m_camera.PanBy(viewDelta))
+        if (!HasImage() || !m_camera.PanBy(viewDelta))
         {
             return false;
         }
@@ -897,7 +619,7 @@ namespace D3D11ImageView
 
     bool Engine::StartPanInertia(Point2D velocity) noexcept
     {
-        if (!m_panInertiaEnabled || !m_imageView ||
+        if (!m_panInertiaEnabled || !HasImage() ||
             !std::isfinite(velocity.m_x) ||
             !std::isfinite(velocity.m_y))
         {
@@ -980,91 +702,38 @@ namespace D3D11ImageView
         std::span<const std::uint8_t> pixels,
         DXGI_FORMAT format)
     {
-        if (!m_device)
+        if (m_imageLayer == nullptr)
         {
             return E_UNEXPECTED;
         }
 
-        if (width == 0 || height == 0 ||
-            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
-            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-        {
-            return E_INVALIDARG;
-        }
-
-        UINT bytesPerPixel = 0;
+        HRESULT result = E_INVALIDARG;
 
         switch (format)
         {
         case DXGI_FORMAT_B8G8R8A8_UNORM:
-            bytesPerPixel = 4;
+            result = m_imageLayer->SetImageBGRA8(
+                width, height, stride, pixels);
             break;
 
         case DXGI_FORMAT_R8_UNORM:
-            bytesPerPixel = 1;
+            result = m_imageLayer->SetImageGray8(
+                width, height, stride, pixels);
             break;
 
         default:
             return E_INVALIDARG;
         }
 
-        const UINT rowBytes = width * bytesPerPixel;
-
-        if (stride < rowBytes || pixels.size() < rowBytes)
-        {
-            return E_INVALIDARG;
-        }
-
-        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 오버플로를 피해서 검사한다.
-        if ((height - 1) > (pixels.size() - rowBytes) / stride)
-        {
-            return E_INVALIDARG;
-        }
-
-        D3D11_TEXTURE2D_DESC description{};
-        description.Width = width;
-        description.Height = height;
-        description.MipLevels = 1;
-        description.ArraySize = 1;
-        description.Format = format;
-        description.SampleDesc.Count = 1;
-        description.Usage = D3D11_USAGE_IMMUTABLE;
-        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-        D3D11_SUBRESOURCE_DATA initialData{};
-        initialData.pSysMem = pixels.data();
-        initialData.SysMemPitch = stride;
-
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-
-        HRESULT result = m_device->CreateTexture2D(
-            &description,
-            &initialData,
-            texture.GetAddressOf());
-
         if (FAILED(result))
         {
             return result;
         }
 
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
-
-        result = m_device->CreateShaderResourceView(
-            texture.Get(),
-            nullptr,
-            imageView.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 생성에 실패하면 현재 표시 중인 이미지를 유지한다.
         StopAnimation();
-        m_imageView = std::move(imageView);
-        m_imageFormat = format;
 
         m_camera.SetImageSize(width, height);
+
         m_fitToView = true;
         m_camera.Fit();
 

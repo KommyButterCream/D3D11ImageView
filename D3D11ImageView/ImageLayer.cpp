@@ -1,0 +1,552 @@
+#include "ImageLayer.h"
+
+#include "ImageShaderSource.h"
+
+#include <d3dcompiler.h> // for D3DCompile, ID3DBlob, D3DCOMPILE_* 플래그
+
+#include <cstdio>  // for std::fprintf, std::fwrite, stderr
+#include <utility> // for std::move
+#include <cstddef>  // for offsetof
+#include <iterator> // for std::size
+#include <cstdint> // for std::uint8_t, std::uint32_t
+#include <span>    // for std::span
+
+#pragma comment(lib, "D3DCompiler.lib")
+
+namespace D3D11ImageView
+{
+    namespace
+    {
+        struct Vertex
+        {
+            float m_x;
+            float m_y;
+            float m_u;
+            float m_v;
+        };
+
+        struct ImageTransform
+        {
+            float m_scaleX;
+            float m_scaleY;
+            float m_offsetX;
+            float m_offsetY;
+        };
+
+        // HLSL의 float2 두 개와 동일한 메모리 배치를 유지한다.
+        static_assert(sizeof(ImageTransform) == 16);
+
+        HRESULT CompileImageShader(
+            const char* entryPoint,
+            const char* target,
+            Microsoft::WRL::ComPtr<ID3DBlob>& bytecode)
+        {
+            UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
+
+#if defined(_DEBUG)
+            flags |= D3DCOMPILE_DEBUG;
+            flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
+#else
+            flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#endif
+
+            Microsoft::WRL::ComPtr<ID3DBlob> compiled;
+            Microsoft::WRL::ComPtr<ID3DBlob> diagnostics;
+
+            const HRESULT result = D3DCompile(
+                ImageShaderSource,
+                sizeof(ImageShaderSource) - 1,
+                "ImageShaderSource",
+                nullptr,
+                nullptr,
+                entryPoint,
+                target,
+                flags,
+                0,
+                compiled.GetAddressOf(),
+                diagnostics.GetAddressOf());
+
+            // 컴파일에 성공했더라도 경고 메시지가 있을 수 있다.
+            if (diagnostics)
+            {
+                std::fprintf(
+                    stderr,
+                    "Shader diagnostics [%s]:\n",
+                    entryPoint);
+
+                std::fwrite(
+                    diagnostics->GetBufferPointer(),
+                    1,
+                    diagnostics->GetBufferSize(),
+                    stderr);
+
+                std::fprintf(stderr, "\n");
+            }
+
+            if (FAILED(result))
+            {
+                std::fprintf(
+                    stderr,
+                    "Shader compilation failed [%s] (HRESULT: 0x%08lX).\n",
+                    entryPoint,
+                    static_cast<unsigned long>(result));
+
+                return result;
+            }
+
+            // 성공했을 때만 호출자가 가진 바이트코드를 교체한다.
+            bytecode = std::move(compiled);
+
+            return S_OK;
+        }
+    }
+
+    ImageLayer::~ImageLayer() noexcept
+    {
+        Shutdown();
+    }
+
+    HRESULT ImageLayer::Initialize(ID3D11Device& device)
+    {
+        if (m_device)
+        {
+            // 이미 초기화한 레이어를 중복 초기화하는 경우
+            return E_UNEXPECTED;
+        }
+
+        Microsoft::WRL::ComPtr<ID3DBlob> vertexShaderBytecode;
+
+        HRESULT result = CompileImageShader(
+            "VSMain",
+            "vs_5_0",
+            vertexShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> vertexShader;
+
+        result = device.CreateVertexShader(
+            vertexShaderBytecode->GetBufferPointer(),
+            vertexShaderBytecode->GetBufferSize(),
+            nullptr,
+            vertexShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3DBlob> pixelShaderBytecode;
+
+        result = CompileImageShader(
+            "PSMain",
+            "ps_5_0",
+            pixelShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> pixelShader;
+
+        result = device.CreatePixelShader(
+            pixelShaderBytecode->GetBufferPointer(),
+            pixelShaderBytecode->GetBufferSize(),
+            nullptr,
+            pixelShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3DBlob> grayPixelShaderBytecode;
+
+        result = CompileImageShader(
+            "PSGrayMain",
+            "ps_5_0",
+            grayPixelShaderBytecode);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> grayPixelShader;
+
+        result = device.CreatePixelShader(
+            grayPixelShaderBytecode->GetBufferPointer(),
+            grayPixelShaderBytecode->GetBufferSize(),
+            nullptr,
+            grayPixelShader.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 위치는 이미지 사각형 안에서의 비율, Y 아래쪽 양수
+        constexpr Vertex vertices[]
+        {
+            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
+            { 0.0f, 0.0f, 0.0f, 0.0f },
+            { 1.0f, 0.0f, 1.0f, 0.0f },
+            { 0.0f, 1.0f, 0.0f, 1.0f },
+
+            // 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
+            { 0.0f, 1.0f, 0.0f, 1.0f },
+            { 1.0f, 0.0f, 1.0f, 0.0f },
+            { 1.0f, 1.0f, 1.0f, 1.0f }
+        };
+
+        D3D11_BUFFER_DESC bufferDescription{};
+        bufferDescription.ByteWidth = static_cast<UINT>(sizeof(vertices));
+        bufferDescription.Usage = D3D11_USAGE_IMMUTABLE;
+        bufferDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+
+        D3D11_SUBRESOURCE_DATA initialData{};
+        initialData.pSysMem = vertices;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
+
+        result = device.CreateBuffer(
+            &bufferDescription,
+            &initialData,
+            vertexBuffer.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        const D3D11_INPUT_ELEMENT_DESC inputElements[]
+        {
+            {
+                "POSITION",
+                0,
+                DXGI_FORMAT_R32G32_FLOAT,
+                0,
+                static_cast<UINT>(offsetof(Vertex, m_x)),
+                D3D11_INPUT_PER_VERTEX_DATA,
+                0
+            },
+            {
+                "TEXCOORD",
+                0,
+                DXGI_FORMAT_R32G32_FLOAT,
+                0,
+                static_cast<UINT>(offsetof(Vertex, m_u)),
+                D3D11_INPUT_PER_VERTEX_DATA,
+                0
+            }
+        };
+
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
+
+        result = device.CreateInputLayout(
+            inputElements,
+            static_cast<UINT>(std::size(inputElements)),
+            vertexShaderBytecode->GetBufferPointer(),
+            vertexShaderBytecode->GetBufferSize(),
+            inputLayout.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D3D11_SAMPLER_DESC samplerDescription{};
+
+        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDescription.MipLODBias = 0.0f;
+        samplerDescription.MaxAnisotropy = 1;
+        samplerDescription.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        samplerDescription.MinLOD = 0.0f;
+        samplerDescription.MaxLOD = 0.0f;
+
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> imageSampler;
+
+        result = device.CreateSamplerState(&samplerDescription, imageSampler.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D3D11_BUFFER_DESC transformDescription{};
+        transformDescription.ByteWidth = static_cast<UINT>(sizeof(ImageTransform));
+        transformDescription.Usage = D3D11_USAGE_DEFAULT;
+        transformDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> transformBuffer;
+
+        result = device.CreateBuffer(&transformDescription, nullptr, transformBuffer.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 모든 자원 생성에 성공한 뒤 멤버에 소유권을 넘긴다.
+        m_device = &device;
+
+        m_vertexShader = std::move(vertexShader);
+        m_pixelShader = std::move(pixelShader);
+        m_grayPixelShader = std::move(grayPixelShader);
+
+        m_vertexBuffer = std::move(vertexBuffer);
+        m_inputLayout = std::move(inputLayout);
+
+        m_imageSampler = std::move(imageSampler);
+        m_transformBuffer = std::move(transformBuffer);
+
+        return S_OK;
+    }
+
+    HRESULT ImageLayer::Render(const FrameContext& frameContext)
+    {
+        if (!m_device || !m_vertexShader ||
+            !m_pixelShader || !m_grayPixelShader ||
+            !m_vertexBuffer || !m_inputLayout ||
+            !m_imageSampler || !m_transformBuffer)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (!IsVisible() || !HasImage())
+        {
+            return S_OK;
+        }
+
+        if (frameContext.m_viewWidth == 0 || frameContext.m_viewHeight == 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        auto& context = frameContext.m_context;
+        const auto& camera = frameContext.m_camera;
+
+        const double viewWidth = static_cast<double>(frameContext.m_viewWidth);
+        const double viewHeight = static_cast<double>(frameContext.m_viewHeight);
+
+        const Point2D topLeft = camera.ImageToView({ 0.0, 0.0 });
+        const Point2D bottomRight = camera.ImageToView(
+            {
+                static_cast<double>(m_imageWidth),
+                static_cast<double>(m_imageHeight)
+            });
+
+        // 이미지 사각형의 0~1 좌표를 NDC로 변환할 배율과 오프셋이다.
+        const ImageTransform transform
+        {
+            static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
+            static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
+            static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
+            static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight)
+        };
+
+        context.UpdateSubresource(
+            m_transformBuffer.Get(),
+            0,
+            nullptr,
+            &transform,
+            0,
+            0);
+
+        ID3D11Buffer* transformBuffer = m_transformBuffer.Get();
+        context.VSSetConstantBuffers(0, 1, &transformBuffer);
+
+        const UINT stride = static_cast<UINT>(sizeof(Vertex));
+        const UINT offset = 0;
+
+        ID3D11Buffer* vertexBuffer = m_vertexBuffer.Get();
+
+        context.IASetVertexBuffers(
+            0,
+            1,
+            &vertexBuffer,
+            &stride,
+            &offset);
+
+        context.IASetInputLayout(m_inputLayout.Get());
+        context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        context.VSSetShader(m_vertexShader.Get(), nullptr, 0);
+
+        ID3D11PixelShader* pixelShader =
+            m_imageFormat == DXGI_FORMAT_R8_UNORM
+            ? m_grayPixelShader.Get() : m_pixelShader.Get();
+
+        context.PSSetShader(pixelShader, nullptr, 0);
+
+        ID3D11ShaderResourceView* imageView = m_imageView.Get();
+        context.PSSetShaderResources(0, 1, &imageView);
+
+        ID3D11SamplerState* imageSampler = m_imageSampler.Get();
+        context.PSSetSamplers(0, 1, &imageSampler);
+
+        context.Draw(6, 0);
+
+        ID3D11ShaderResourceView* emptyView = nullptr;
+        context.PSSetShaderResources(0, 1, &emptyView);
+
+        return S_OK;
+    }
+
+    void ImageLayer::Shutdown() noexcept
+    {
+        ClearImage();
+
+        m_transformBuffer.Reset();
+        m_imageSampler.Reset();
+
+        m_inputLayout.Reset();
+        m_vertexBuffer.Reset();
+
+        m_grayPixelShader.Reset();
+        m_pixelShader.Reset();
+        m_vertexShader.Reset();
+
+        // 레이어의 GPU 자원 참조를 정리한 뒤 장치 참조도 해제한다.
+        m_device.Reset();
+    }
+
+    HRESULT ImageLayer::SetImageBGRA8(
+        std::uint32_t width,
+        std::uint32_t height,
+        std::uint32_t stride,
+        std::span<const std::uint8_t> pixels)
+    {
+        return UploadImage(
+            width,
+            height,
+            stride,
+            pixels,
+            DXGI_FORMAT_B8G8R8A8_UNORM);
+    }
+
+    HRESULT ImageLayer::SetImageGray8(
+        std::uint32_t width,
+        std::uint32_t height,
+        std::uint32_t stride,
+        std::span<const std::uint8_t> pixels)
+    {
+        return UploadImage(
+            width,
+            height,
+            stride,
+            pixels,
+            DXGI_FORMAT_R8_UNORM);
+    }
+
+    void ImageLayer::ClearImage() noexcept
+    {
+        // 이미지 참조와 메타데이터를 함께 비운다.
+        m_imageView.Reset();
+        m_imageFormat = DXGI_FORMAT_UNKNOWN;
+        m_imageWidth = 0;
+        m_imageHeight = 0;
+    }
+
+    HRESULT ImageLayer::UploadImage(
+        std::uint32_t width,
+        std::uint32_t height,
+        std::uint32_t stride,
+        std::span<const std::uint8_t> pixels,
+        DXGI_FORMAT format)
+    {
+        if (!m_device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (width == 0 || height == 0 ||
+            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        {
+            return E_INVALIDARG;
+        }
+
+        std::uint32_t bytesPerPixel = 0;
+
+        switch (format)
+        {
+        case DXGI_FORMAT_B8G8R8A8_UNORM:
+            bytesPerPixel = 4;
+            break;
+
+        case DXGI_FORMAT_R8_UNORM:
+            bytesPerPixel = 1;
+            break;
+
+        default:
+            return E_INVALIDARG;
+        }
+
+        const std::uint32_t rowBytes = width * bytesPerPixel;
+
+        if (stride < rowBytes || pixels.size() < rowBytes)
+        {
+            return E_INVALIDARG;
+        }
+
+        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 오버플로를 피해서 검사한다.
+        if ((height - 1) > (pixels.size() - rowBytes) / stride)
+        {
+            return E_INVALIDARG;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        description.Width = width;
+        description.Height = height;
+        description.MipLevels = 1;
+        description.ArraySize = 1;
+        description.Format = format;
+        description.SampleDesc.Count = 1;
+        description.Usage = D3D11_USAGE_IMMUTABLE;
+        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA initialData{};
+        initialData.pSysMem = pixels.data();
+        initialData.SysMemPitch = stride;
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+
+        HRESULT result = m_device->CreateTexture2D(
+            &description,
+            &initialData,
+            texture.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
+
+        result = m_device->CreateShaderResourceView(
+            texture.Get(),
+            nullptr,
+            imageView.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 모든 생성이 성공했을 때만 기존 이미지를 교체한다.
+        m_imageView = std::move(imageView);
+        m_imageFormat = format;
+        m_imageWidth = width;
+        m_imageHeight = height;
+
+        return S_OK;
+    }
+}

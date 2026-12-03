@@ -146,6 +146,7 @@
   <ItemGroup>
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Engine.cpp" />
+    <ClCompile Include="ImageLayer.cpp" />
     <ClCompile Include="ImageLoader.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
@@ -153,9 +154,12 @@
     <ClInclude Include="Camera.h" />
     <ClInclude Include="Engine.h" />
     <ClInclude Include="FrameClock.h" />
+    <ClInclude Include="FrameContext.h" />
     <ClInclude Include="ImageData.h" />
+    <ClInclude Include="ImageLayer.h" />
     <ClInclude Include="ImageLoader.h" />
     <ClInclude Include="ImageShaderSource.h" />
+    <ClInclude Include="Layer.h" />
     <ClInclude Include="PanVelocity.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

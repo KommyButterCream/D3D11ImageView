@@ -1,0 +1,79 @@
+#pragma once
+
+#include "Layer.h"
+
+#include <cstdint> // for std::uint8_t, std::uint32_t
+#include <span>    // for std::span
+
+#include <d3d11.h> // for ID3D11Device, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+namespace D3D11ImageView
+{
+    class ImageLayer final : public Layer
+    {
+    public:
+        ImageLayer() = default;
+        ~ImageLayer() noexcept override;
+
+        HRESULT Initialize(ID3D11Device& device) override;
+        HRESULT Render(const FrameContext& frameContext) override;
+        void Shutdown() noexcept override;
+
+        HRESULT SetImageBGRA8(
+            std::uint32_t width,
+            std::uint32_t height,
+            std::uint32_t stride,
+            std::span<const std::uint8_t> pixels);
+
+        HRESULT SetImageGray8(
+            std::uint32_t width,
+            std::uint32_t height,
+            std::uint32_t stride,
+            std::span<const std::uint8_t> pixels);
+
+        void ClearImage() noexcept;
+
+        [[nodiscard]] bool HasImage() const noexcept
+        {
+            return m_imageView.Get() != nullptr;
+        }
+
+        [[nodiscard]] std::uint32_t GetImageWidth() const noexcept
+        {
+            return m_imageWidth;
+        }
+
+        [[nodiscard]] std::uint32_t GetImageHeight() const noexcept
+        {
+            return m_imageHeight;
+        }
+
+    private:
+        HRESULT UploadImage(
+            std::uint32_t width,
+            std::uint32_t height,
+            std::uint32_t stride,
+            std::span<const std::uint8_t> pixels,
+            DXGI_FORMAT format);
+
+    private:
+        // 초기화에 사용한 장치의 참조를 보관해 이후 이미지 업로드에 사용한다.
+        Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
+
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
+
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
+
+        DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
+        std::uint32_t m_imageWidth = 0;
+        std::uint32_t m_imageHeight = 0;
+    };
+}

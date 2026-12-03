@@ -339,13 +339,25 @@ namespace
                 updated = engine->ActualSize();
                 break;
 
+            case 'V':
+            {
+                // 키를 누르고 있을 때 발생하는 자동 반복 입력은 무시한다.
+                if ((lParam & (static_cast<LPARAM>(1) << 30)) != 0)
+                {
+                    return 0;
+                }
+
+                updated = engine->SetImageVisible(!engine->IsImageVisible());
+                break;
+            }
+
             default:
                 return DefWindowProcW(window, message, wParam, lParam);
             }
 
             if (updated)
             {
-                // Camera 변경 결과를 화면에 반영하도록 갱신을 요청한다.
+                // 카메라 또는 레이어 표시 상태 변경을 화면에 반영한다.
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;

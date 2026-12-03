@@ -1,16 +1,21 @@
 #pragma once
 
-#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
 #include <dxgi1_3.h>    // for IDXGISwapChain2
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
+#include "Layer.h"
 
+#include <memory> // for std::unique_ptr
+#include <vector> // for std::vector
 #include <cstdint> // for std::uint8_t
 #include <span>    // for std::span
 
 namespace D3D11ImageView
 {
+    class ImageLayer;
+
 	class Engine
 	{
     public:
@@ -48,6 +53,10 @@ namespace D3D11ImageView
 
         void ClearImage() noexcept;
 
+        // 표시 상태가 실제로 변경되었으면 true를 반환한다.
+        bool SetImageVisible(bool visible) noexcept;
+        [[nodiscard]] bool IsImageVisible() const noexcept;
+
         bool FitImage() noexcept;
         bool ActualSize() noexcept;
         bool ZoomAt(Point2D viewPoint, double factor) noexcept;
@@ -64,6 +73,8 @@ namespace D3D11ImageView
         }
 
     private:
+        [[nodiscard]] bool HasImage() const noexcept;
+
         HRESULT UploadImage(
             UINT width, 
             UINT height, 
@@ -106,19 +117,11 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<IDXGISwapChain2> m_swapChain;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargetView;
 
-        Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
+        // 목록이 레이어 객체를 소유하며, 저장 순서대로 렌더링
+        std::vector<std::unique_ptr<Layer>> m_layers;
 
-        Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
-        Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
-
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
-
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
-        DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
-
-        Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
+        // m_layers가 소유한 이미지 레이어를 가리키는 비소유 포인터
+        ImageLayer* m_imageLayer = nullptr;
 
         Camera m_camera;
         ZoomAnimation m_zoomAnimation;

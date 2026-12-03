@@ -1,0 +1,21 @@
+#pragma once
+
+#include <d3d11.h> // for ID3D11DeviceContext
+
+#include "Camera.h"
+
+#include <cstdint> // for std::uint32_t
+
+namespace D3D11ImageView
+{
+	// 참조 대상은 Engine이 소유, 레이어는 렌더링 호출 중에만 사용
+	struct FrameContext
+	{
+		ID3D11DeviceContext& m_context;
+		const Camera& m_camera;
+
+		// 현재 출력 윈도우 영역의 픽셀 크기
+		std::uint32_t m_viewWidth = 0;
+		std::uint32_t m_viewHeight = 0;
+	};
+}
