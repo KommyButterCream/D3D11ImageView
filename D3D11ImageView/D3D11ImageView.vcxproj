@@ -53,6 +53,10 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)..\bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">
@@ -158,33 +162,33 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Camera.cpp" />
-    <ClCompile Include="CustomLayer.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
-    <ClCompile Include="ImageLoader.cpp" />
-    <ClCompile Include="main.cpp">
-      <ExcludedFromBuild>true</ExcludedFromBuild>
-    </ClCompile>
     <ClCompile Include="OverlayLayer.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Camera.h" />
-    <ClInclude Include="CustomLayer.h" />
     <ClInclude Include="Engine.h" />
-    <ClInclude Include="FrameClock.h" />
     <ClInclude Include="FrameContext.h" />
-    <ClInclude Include="ImageData.h" />
     <ClInclude Include="ImageLayer.h" />
-    <ClInclude Include="ImageLoader.h" />
     <ClInclude Include="ImageShaderSource.h" />
     <ClInclude Include="Layer.h" />
     <ClInclude Include="OverlayLayer.h" />
-    <ClInclude Include="PanVelocity.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <ItemGroup>
+    <ClCompile Include="ImageView.cpp" />
+    <ClInclude Include="ImageView.h" />
+    <ClInclude Include="FrameClock.h" />
+    <ClInclude Include="PanVelocity.h" />
+    <ClCompile Include="ImageView_Impl.cpp" />
+    <ClCompile Include="ImageView_Impl_WMHandler.cpp" />
+    <ClInclude Include="ImageView_Impl.h" />
+    <ClCompile Include="ImageView_Impl_Window.cpp" />
+  </ItemGroup>
 </Project>

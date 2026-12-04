@@ -15,13 +15,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="main.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
     <ClCompile Include="Engine.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="ImageLoader.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="Camera.cpp">
@@ -36,9 +30,6 @@
     <ClCompile Include="ShapeDrawing.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
-    <ClCompile Include="CustomLayer.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Engine.h">
@@ -47,19 +38,7 @@
     <ClInclude Include="ImageShaderSource.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
-    <ClInclude Include="ImageData.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="ImageLoader.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
     <ClInclude Include="Camera.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="FrameClock.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="PanVelocity.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="FrameContext.h">
@@ -77,11 +56,18 @@
     <ClInclude Include="ShapeDrawing.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
-    <ClInclude Include="CustomLayer.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
     <ClInclude Include="Export.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ImageView.cpp"><Filter>소스 파일</Filter></ClCompile>
+    <ClInclude Include="ImageView.h"><Filter>헤더 파일</Filter></ClInclude>
+    <ClInclude Include="FrameClock.h"><Filter>헤더 파일</Filter></ClInclude>
+    <ClInclude Include="PanVelocity.h"><Filter>헤더 파일</Filter></ClInclude>
+    <ClCompile Include="ImageView_Impl.cpp"><Filter>소스 파일</Filter></ClCompile>
+    <ClCompile Include="ImageView_Impl_WMHandler.cpp"><Filter>소스 파일</Filter></ClCompile>
+    <ClInclude Include="ImageView_Impl.h"><Filter>헤더 파일</Filter></ClInclude>
+    <ClCompile Include="ImageView_Impl_Window.cpp"><Filter>소스 파일</Filter></ClCompile>
   </ItemGroup>
 </Project>

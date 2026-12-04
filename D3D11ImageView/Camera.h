@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Export.h"
+
 #include <cstdint> // for std::uint32_t
 
 namespace D3D11ImageView
@@ -13,17 +15,17 @@ namespace D3D11ImageView
 	class Camera
 	{
 	public:
-		void SetViewSize(std::uint32_t width, std::uint32_t height) noexcept;
-		void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
+		D3D11IMAGEVIEW_API void SetViewSize(std::uint32_t width, std::uint32_t height) noexcept;
+		D3D11IMAGEVIEW_API void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
 
-		bool Fit() noexcept;
-		bool ActualSize() noexcept;
-		bool ZoomAt(Point2D viewPoint, double factor) noexcept;
-		bool SetZoomAt(Point2D viewPoint, double zoom) noexcept;
-		bool PanBy(Point2D viewDelta) noexcept;
+		D3D11IMAGEVIEW_API bool Fit() noexcept;
+		D3D11IMAGEVIEW_API bool ActualSize() noexcept;
+		D3D11IMAGEVIEW_API bool ZoomAt(Point2D viewPoint, double factor) noexcept;
+		D3D11IMAGEVIEW_API bool SetZoomAt(Point2D viewPoint, double zoom) noexcept;
+		D3D11IMAGEVIEW_API bool PanBy(Point2D viewDelta) noexcept;
 
-		Point2D ImageToView(Point2D imagePoint) const noexcept;
-		Point2D ViewToImage(Point2D viewPoint) const noexcept;
+		D3D11IMAGEVIEW_API Point2D ImageToView(Point2D imagePoint) const noexcept;
+		D3D11IMAGEVIEW_API Point2D ViewToImage(Point2D viewPoint) const noexcept;
 
 		double GetZoom() const noexcept
 		{

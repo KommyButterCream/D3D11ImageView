@@ -1,0 +1,231 @@
+#include "ImageView_Impl.h"
+
+#include <climits>   // for INT_MAX
+#include <cwchar>    // for std::swprintf
+#include <exception> // for std::terminate
+#include <new>       // for std::bad_alloc
+
+#pragma comment(lib, "User32.lib")
+
+namespace D3D11ImageView
+{
+    ImageView_Impl::~ImageView_Impl() noexcept
+    {
+        // 살아 있는 HWND를 다른 스레드에서 파괴하면 콜백 수명을 보장할 수 없다.
+        if (FAILED(Destroy()))
+        {
+            std::terminate();
+        }
+    }
+
+    HRESULT ImageView_Impl::Create(HWND parent, const RECT& bounds)
+    {
+        const HRESULT threadResult = CheckThread();
+        if (FAILED(threadResult))
+        {
+            return threadResult;
+        }
+
+        if (m_window || m_rendering)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (!IsWindow(parent) || !ValidBounds(bounds, false))
+        {
+            return E_INVALIDARG;
+        }
+
+        if (GetWindowThreadProcessId(parent, nullptr) != m_threadId)
+        {
+            return RPC_E_WRONG_THREAD;
+        }
+
+        HRESULT result = ReleaseClass();
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                &ModuleAnchor, &m_module))
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        // 인스턴스별 클래스로 등록해 DLL 언로드 전에 확실히 해제할 수 있게 한다.
+        std::swprintf(m_className, 96, L"D3D11ImageView.ImageView.%p", static_cast<void*>(this));
+
+        WNDCLASSEXW description{};
+        description.cbSize = sizeof(description);
+        description.hInstance = m_module;
+        description.lpfnWndProc = WindowProc;
+        description.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        description.lpszClassName = m_className;
+        m_classAtom = RegisterClassExW(&description);
+
+        if (!m_classAtom)
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        m_lastResult = S_OK;
+        const HWND window = CreateWindowExW(0, m_className, L"D3D11ImageView",
+                                            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP,
+                                            bounds.left, bounds.top, bounds.right - bounds.left,
+                                            bounds.bottom - bounds.top, parent, nullptr, m_module, this);
+        if (!window)
+        {
+            result = HRESULT_FROM_WIN32(GetLastError());
+            ReleaseClass();
+
+            return result;
+        }
+
+        try
+        {
+            result = m_engine.Initialize(window);
+        }
+        catch (const std::bad_alloc&)
+        {
+            result = E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            result = E_FAIL;
+        }
+
+        if (SUCCEEDED(result))
+        {
+            m_frameWait = CreateThreadpoolWait(FrameReady, this, nullptr);
+            if (!m_frameWait)
+            {
+                result = HRESULT_FROM_WIN32(GetLastError());
+            }
+        }
+
+        if (FAILED(result))
+        {
+            Destroy();
+            m_lastResult = result;
+
+            return result;
+        }
+
+        m_ready = true;
+
+        result = QueueRender();
+
+        if (FAILED(result))
+        {
+            Destroy();
+        }
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::Destroy() noexcept
+    {
+        const HRESULT result = CheckThread();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (m_rendering)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (m_window && !DestroyWindow(m_window))
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        CleanupWindow();
+
+        return ReleaseClass();
+    }
+
+    HRESULT ImageView_Impl::SetBounds(const RECT& bounds) noexcept
+    {
+        const HRESULT result = CheckReady();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (!ValidBounds(bounds, true))
+        {
+            return E_INVALIDARG;
+        }
+
+        m_lastResult = S_OK;
+        if (!SetWindowPos(m_window, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+                          bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE))
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        return m_lastResult;
+    }
+
+    HWND ImageView_Impl::GetWindow() const noexcept
+    {
+        return m_window;
+    }
+
+    bool ImageView_Impl::ValidBounds(const RECT& bounds, bool allowEmpty) noexcept
+    {
+        const auto width = static_cast<long long>(bounds.right) - bounds.left;
+        const auto height = static_cast<long long>(bounds.bottom) - bounds.top;
+        const int minimum = allowEmpty ? 0 : 1;
+
+        return width >= minimum && height >= minimum && width <= INT_MAX && height <= INT_MAX;
+    }
+
+    HRESULT ImageView_Impl::ReleaseClass() noexcept
+    {
+        if (m_classAtom)
+        {
+            if (!UnregisterClassW(m_className, m_module))
+            {
+                return HRESULT_FROM_WIN32(GetLastError());
+            }
+
+            m_classAtom = 0;
+        }
+
+        return S_OK;
+    }
+
+    void ImageView_Impl::CleanupWindow() noexcept
+    {
+        m_ready = false;
+
+        // 엔진이 DXGI 핸들을 닫기 전에 대기를 취소하고 실행 중 콜백을 끝낸다.
+        if (m_frameWait)
+        {
+            SetThreadpoolWait(m_frameWait, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(m_frameWait, TRUE);
+            CloseThreadpoolWait(m_frameWait);
+            m_frameWait = nullptr;
+        }
+
+        if (m_window)
+        {
+            KillTimer(m_window, OcclusionTimer);
+        }
+
+        CancelInteraction();
+
+        m_engine.Shutdown();
+        m_requested = false;
+        m_waitArmed = false;
+        m_frameReady = false;
+        m_occluded = false;
+        m_asyncResult.store(S_OK);
+    }
+}

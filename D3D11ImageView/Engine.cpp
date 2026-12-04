@@ -18,6 +18,23 @@
 
 namespace D3D11ImageView
 {
+    static HRESULT RenderLayerSafely(Layer& layer, const FrameContext& frameContext) noexcept
+    {
+        // 사용자 코드의 예외를 변환해 D2D EndDraw가 반드시 실행되도록 한다.
+        try
+        {
+            return layer.Render(frameContext);
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
     static HRESULT CreateD2DTargetBitmap(
         ID2D1DeviceContext& context,
         ID3D11Texture2D& backBuffer,
@@ -55,6 +72,8 @@ namespace D3D11ImageView
 
         return S_OK;
     }
+
+    Engine::Engine() = default;
 
     Engine::~Engine() noexcept
     {
@@ -356,6 +375,14 @@ namespace D3D11ImageView
             }
             return E_OUTOFMEMORY;
         }
+        catch (...)
+        {
+            if (layer)
+            {
+                layer->Shutdown();
+            }
+            return E_FAIL;
+        }
 
         return S_OK;
     }
@@ -583,7 +610,7 @@ namespace D3D11ImageView
 
                 m_context->RSSetViewports(1, &viewport);
 
-                renderResult = layer->Render(frameContext);
+                renderResult = RenderLayerSafely(*layer, frameContext);
 
                 break;
             }
@@ -610,7 +637,7 @@ namespace D3D11ImageView
 
                 m_d2dContext->BeginDraw();
 
-                renderResult = layer->Render(frameContext);
+                renderResult = RenderLayerSafely(*layer, frameContext);
 
                 const HRESULT endResult = m_d2dContext->EndDraw();
 
