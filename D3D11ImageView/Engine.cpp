@@ -1,8 +1,10 @@
 #include "Engine.h"
 #include "ImageLayer.h"
 #include "FrameContext.h"
+#include "OverlayLayer.h"
 
 #include <memory>    // for std::unique_ptr, std::make_unique
+#include <new>       // for std::bad_alloc
 #include <vector>    // for std::vector
 #include <utility>   // for std::move
 #include <cstdint>   // for std::uint8_t
@@ -11,9 +13,49 @@
 #include <cmath>     // for std::isfinite, std::lerp, std::hypot, std::exp, std::expm1, std::log
 
 #pragma comment(lib, "D3D11.lib")
+#pragma comment(lib, "D2D1.lib")
+#pragma comment(lib, "Dwrite.lib")
 
 namespace D3D11ImageView
 {
+    static HRESULT CreateD2DTargetBitmap(
+        ID2D1DeviceContext& context,
+        ID3D11Texture2D& backBuffer,
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1>& targetBitmap)
+    {
+        Microsoft::WRL::ComPtr<IDXGISurface> surface;
+
+        HRESULT result = backBuffer.QueryInterface(IID_PPV_ARGS(surface.GetAddressOf()));
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D2D1_BITMAP_PROPERTIES1 properties{};
+        properties.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        properties.pixelFormat.alphaMode = D2D1_ALPHA_MODE_IGNORE;
+        properties.dpiX = 96.0f;
+        properties.dpiY = 96.0f;
+        properties.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+
+        result = context.CreateBitmapFromDxgiSurface(
+            surface.Get(),
+            &properties,
+            bitmap.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        targetBitmap = std::move(bitmap);
+
+        return S_OK;
+    }
+
     Engine::~Engine() noexcept
     {
         Shutdown();
@@ -61,6 +103,54 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
 
         result = device.As(&dxgiDevice);
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D2D1_FACTORY_OPTIONS factoryOptions{};
+
+        Microsoft::WRL::ComPtr<ID2D1Factory1> d2dFactory;
+
+        result = D2D1CreateFactory(
+            D2D1_FACTORY_TYPE_SINGLE_THREADED,
+            factoryOptions,
+            d2dFactory.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice;
+
+        result = d2dFactory->CreateDevice(
+            dxgiDevice.Get(),
+            d2dDevice.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dContext;
+
+        result = d2dDevice->CreateDeviceContext(
+            D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+            d2dContext.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<IDWriteFactory> writeFactory;
+
+        result = DWriteCreateFactory(
+            DWRITE_FACTORY_TYPE_SHARED,
+            __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(writeFactory.GetAddressOf()));
+
         if (FAILED(result))
         {
             return result;
@@ -159,6 +249,18 @@ namespace D3D11ImageView
         D3D11_TEXTURE2D_DESC backBufferDescription{};
         backBuffer->GetDesc(&backBufferDescription);
 
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> d2dTargetBitmap;
+
+        result = CreateD2DTargetBitmap(
+            *d2dContext.Get(),
+            *backBuffer.Get(),
+            d2dTargetBitmap);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         auto imageLayer = std::make_unique<ImageLayer>();
 
         result = imageLayer->Initialize(*device.Get());
@@ -172,6 +274,23 @@ namespace D3D11ImageView
 
         ImageLayer* imageLayerPointer = imageLayer.get();
         layers.push_back(std::move(imageLayer));
+
+        auto overlayLayer = std::make_unique<OverlayLayer>();
+
+        result = overlayLayer->Initialize(*device.Get());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 초기 연결 확인용 도형이다. 좌표는 원본 이미지의 픽셀 기준이다.
+        overlayLayer->SetCoordinateSpace(CoordinateSpace::Image);
+        overlayLayer->SetLine({ 40.0, 40.0, 280.0, 160.0 });
+        overlayLayer->SetRectangle({ 80.0, 80.0, 320.0, 240.0 });
+        overlayLayer->SetCircle(Core::ShapeType::Circle2d{ 200.0, 160.0, 60.0 });
+
+        layers.push_back(std::move(overlayLayer));
 
         const HANDLE frameLatencyWaitableObject = swapChain2->GetFrameLatencyWaitableObject();
 
@@ -187,10 +306,56 @@ namespace D3D11ImageView
         m_swapChain = std::move(swapChain2);
         m_renderTargetView = std::move(renderTargetView);
 
+        m_d2dFactory = std::move(d2dFactory);
+        m_d2dDevice = std::move(d2dDevice);
+        m_d2dContext = std::move(d2dContext);
+        m_d2dTargetBitmap = std::move(d2dTargetBitmap);
+        m_writeFactory = std::move(writeFactory);
+
+        m_d2dContext->SetDpi(96.0f, 96.0f);
+        m_d2dContext->SetTarget(m_d2dTargetBitmap.Get());
+
         m_layers = std::move(layers);
         m_imageLayer = imageLayerPointer;
 
         m_camera.SetViewSize(backBufferDescription.Width, backBufferDescription.Height);
+
+        return S_OK;
+    }
+
+    HRESULT Engine::AddLayer(std::unique_ptr<Layer> layer)
+    {
+        if (!layer)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (!m_device || !m_swapChain || !m_d2dContext)
+        {
+            return E_UNEXPECTED;
+        }
+
+        try
+        {
+            const HRESULT result = layer->Initialize(*m_device.Get());
+            if (FAILED(result))
+            {
+                layer->Shutdown();
+                return result;
+            }
+
+            // 뒤에 등록한 레이어가 나중에 그려진다.
+            m_layers.push_back(std::move(layer));
+        }
+        catch (const std::bad_alloc&)
+        {
+            // 목록 확장 실패 시 소유권은 아직 지역 변수에 남아 있다.
+            if (layer)
+            {
+                layer->Shutdown();
+            }
+            return E_OUTOFMEMORY;
+        }
 
         return S_OK;
     }
@@ -213,6 +378,18 @@ namespace D3D11ImageView
         }
 
         m_layers.clear();
+
+        if (m_d2dContext)
+        {
+            // 출력 대상에 대한 참조를 먼저 끊는다.
+            m_d2dContext->SetTarget(nullptr);
+        }
+
+        m_d2dTargetBitmap.Reset();
+        m_d2dContext.Reset();
+        m_d2dDevice.Reset();
+        m_d2dFactory.Reset();
+        m_writeFactory.Reset();
 
         m_renderTargetView.Reset();
 
@@ -333,7 +510,8 @@ namespace D3D11ImageView
 
     HRESULT Engine::Render()
     {
-        if (!m_context || !m_swapChain || !m_renderTargetView)
+        if (!m_context || !m_swapChain || !m_renderTargetView ||
+            !m_d2dContext || !m_d2dTargetBitmap || !m_writeFactory)
         {
             return E_UNEXPECTED;
         }
@@ -347,6 +525,11 @@ namespace D3D11ImageView
             return result;
         }
 
+        if (description.Width == 0 || description.Height == 0)
+        {
+            return E_UNEXPECTED;
+        }
+
         D3D11_VIEWPORT viewport{};
         viewport.TopLeftX = 0.0f;
         viewport.TopLeftY = 0.0f;
@@ -354,11 +537,6 @@ namespace D3D11ImageView
         viewport.Height = static_cast<float>(description.Height);
         viewport.MinDepth = 0.0f;
         viewport.MaxDepth = 1.0f;
-
-        m_context->RSSetViewports(1, &viewport);
-
-        ID3D11RenderTargetView* renderTarget = m_renderTargetView.Get();
-        m_context->OMSetRenderTargets(1, &renderTarget, nullptr);
 
         constexpr float clearColor[] =
         {
@@ -368,19 +546,17 @@ namespace D3D11ImageView
             1.0f
         };
 
+        // 배경은 프레임 시작 시 한 번만 지운다.
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
-
-        if (description.Width == 0 || description.Height == 0)
-        {
-            return E_UNEXPECTED;
-        }
 
         const FrameContext frameContext
         {
             *m_context.Get(),
             m_camera,
             description.Width,
-            description.Height
+            description.Height,
+            *m_d2dContext.Get(),
+            *m_writeFactory.Get()
         };
 
         for (const auto& layer : m_layers)
@@ -390,7 +566,70 @@ namespace D3D11ImageView
                 continue;
             }
 
-            const HRESULT renderResult = layer->Render(frameContext);
+            HRESULT renderResult = S_OK;
+
+            switch (layer->GetRenderApi())
+            {
+            case RenderApi::D3D11:
+            {
+                m_context->ClearState();
+
+                ID3D11RenderTargetView* renderTarget = m_renderTargetView.Get();
+
+                m_context->OMSetRenderTargets(
+                    1,
+                    &renderTarget,
+                    nullptr);
+
+                m_context->RSSetViewports(1, &viewport);
+
+                renderResult = layer->Render(frameContext);
+
+                break;
+            }
+
+            case RenderApi::D2D:
+            {
+                m_context->OMSetRenderTargets(0, nullptr, nullptr);
+
+                m_d2dContext->SetTarget(m_d2dTargetBitmap.Get());
+                m_d2dContext->SetDpi(96.0f, 96.0f);
+                m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+
+                constexpr D2D1_MATRIX_3X2_F identity
+                {
+                    1.0f, 0.0f,
+                    0.0f, 1.0f,
+                    0.0f, 0.0f
+                };
+
+                m_d2dContext->SetTransform(identity);
+                m_d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                m_d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_DEFAULT);
+                m_d2dContext->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+
+                m_d2dContext->BeginDraw();
+
+                renderResult = layer->Render(frameContext);
+
+                const HRESULT endResult = m_d2dContext->EndDraw();
+
+                if (FAILED(renderResult))
+                {
+                    return renderResult;
+                }
+
+                if (FAILED(endResult))
+                {
+                    return endResult;
+                }
+
+                break;
+            }
+
+            default:
+                return E_INVALIDARG;
+            }
 
             if (FAILED(renderResult))
             {
@@ -403,7 +642,7 @@ namespace D3D11ImageView
 
     HRESULT Engine::Resize(UINT width, UINT height)
     {
-        if (!m_device || !m_context || !m_swapChain)
+        if (!m_device || !m_context || !m_swapChain || !m_d2dContext)
         {
             return E_UNEXPECTED;
         }
@@ -418,6 +657,9 @@ namespace D3D11ImageView
 
         // 컨텍스트와 멤버가 보유한 백 버퍼 참조를 먼저 해제한다.
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
+        m_d2dContext->SetTarget(nullptr);
+
+        m_d2dTargetBitmap.Reset();
         m_renderTargetView.Reset();
 
         HRESULT result = m_swapChain->ResizeBuffers(
@@ -450,7 +692,21 @@ namespace D3D11ImageView
             return result;
         }
 
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> d2dTargetBitmap;
+
+        result = CreateD2DTargetBitmap(
+            *m_d2dContext.Get(),
+            *backBuffer.Get(),
+            d2dTargetBitmap);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
         m_renderTargetView = std::move(renderTargetView);
+        m_d2dTargetBitmap = std::move(d2dTargetBitmap);
+        m_d2dContext->SetTarget(m_d2dTargetBitmap.Get());
 
         m_camera.SetViewSize(width, height);
 

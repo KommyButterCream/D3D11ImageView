@@ -2,6 +2,9 @@
 
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
 #include <dxgi1_3.h>    // for IDXGISwapChain2
+#include <d2d1_1.h> // for ID2D1Factory1, ID2D1Device, ID2D1DeviceContext, ID2D1Bitmap1
+#include <dwrite.h> // for IDWriteFactory
+
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
@@ -31,6 +34,10 @@ namespace D3D11ImageView
     public:
         HRESULT Initialize(HWND window);
         void Shutdown() noexcept;
+
+        // 초기화하지 않은 레이어를 전달한다. 실패해도 전달한 객체는 정리된다.
+        // 엔진과 같은 스레드에서 Render 호출 밖에서 등록한다.
+        HRESULT AddLayer(std::unique_ptr<Layer> layer);
 
         // 반환값이 true이면 애니메이션을 위해 다음 프레임도 필요
         [[nodiscard]] bool Update(double deltaSeconds) noexcept;
@@ -116,6 +123,13 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
         Microsoft::WRL::ComPtr<IDXGISwapChain2> m_swapChain;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargetView;
+
+        Microsoft::WRL::ComPtr<ID2D1Factory1> m_d2dFactory;
+        Microsoft::WRL::ComPtr<ID2D1Device> m_d2dDevice;
+        Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dContext;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_d2dTargetBitmap;
+
+        Microsoft::WRL::ComPtr<IDWriteFactory> m_writeFactory;
 
         // 목록이 레이어 객체를 소유하며, 저장 순서대로 렌더링
         std::vector<std::unique_ptr<Layer>> m_layers;

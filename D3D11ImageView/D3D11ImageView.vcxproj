@@ -141,17 +141,22 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\Core;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="CustomLayer.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
     <ClCompile Include="ImageLoader.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="OverlayLayer.cpp" />
+    <ClCompile Include="ShapeDrawing.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Camera.h" />
+    <ClInclude Include="CustomLayer.h" />
     <ClInclude Include="Engine.h" />
     <ClInclude Include="FrameClock.h" />
     <ClInclude Include="FrameContext.h" />
@@ -160,7 +165,9 @@
     <ClInclude Include="ImageLoader.h" />
     <ClInclude Include="ImageShaderSource.h" />
     <ClInclude Include="Layer.h" />
+    <ClInclude Include="OverlayLayer.h" />
     <ClInclude Include="PanVelocity.h" />
+    <ClInclude Include="ShapeDrawing.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

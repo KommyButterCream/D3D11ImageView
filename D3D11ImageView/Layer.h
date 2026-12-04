@@ -6,6 +6,12 @@
 
 namespace D3D11ImageView
 {
+    enum class RenderApi
+    {
+        D3D11,
+        D2D
+    };
+
     class Layer
     {
     public:
@@ -19,6 +25,11 @@ namespace D3D11ImageView
         Layer& operator=(Layer&&) = delete;
 
     public:
+        [[nodiscard]] virtual RenderApi GetRenderApi() const noexcept
+        {
+            return RenderApi::D3D11;
+        }
+
         // 초기화 중 필요한 GPU 자원 생성
         virtual HRESULT Initialize(ID3D11Device& device) = 0;
 

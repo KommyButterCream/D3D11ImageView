@@ -7,6 +7,7 @@
 
 
 #include "Engine.h"
+#include "CustomLayer.h"
 #include "ImageData.h"
 #include "ImageLoader.h"
 #include "FrameClock.h"
@@ -16,6 +17,8 @@
 #include <cstdint> // for std::uint8_t
 #include <span>    // for std::span
 #include <cmath> // for std::pow
+#include <memory> // for std::make_unique
+#include <new>    // for std::bad_alloc
 
 namespace
 {
@@ -710,6 +713,29 @@ int main()
             "Engine initialization failed (HRESULT: 0x%08lX).\n",
             static_cast<unsigned long>(initializeResult));
 
+        engine.Shutdown();
+        DestroyWindow(window);
+        UnregisterClassW(WindowClassName, instance);
+        return 1;
+    }
+
+    HRESULT addLayerResult = S_OK;
+    try
+    {
+        addLayerResult = engine.AddLayer(
+            std::make_unique<D3D11ImageView::CustomLayer>());
+    }
+    catch (const std::bad_alloc&)
+    {
+        // AddLayer에 진입하기 전 객체 생성이 실패할 수 있다.
+        addLayerResult = E_OUTOFMEMORY;
+    }
+
+    if (FAILED(addLayerResult))
+    {
+        std::fprintf(stderr,
+            "Custom layer registration failed (HRESULT: 0x%08lX).\n",
+            static_cast<unsigned long>(addLayerResult));
         engine.Shutdown();
         DestroyWindow(window);
         UnregisterClassW(WindowClassName, instance);

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <d3d11.h> // for ID3D11DeviceContext
+#include <d2d1_1.h> // for ID2D1DeviceContext
+#include <dwrite.h> // for IDWriteFactory
 
 #include "Camera.h"
 
@@ -17,5 +19,8 @@ namespace D3D11ImageView
 		// 현재 출력 윈도우 영역의 픽셀 크기
 		std::uint32_t m_viewWidth = 0;
 		std::uint32_t m_viewHeight = 0;
+
+		ID2D1DeviceContext& m_d2dContext;
+		IDWriteFactory& m_writeFactory;
 	};
 }
