@@ -1,4 +1,7 @@
 .vs/
+
+# 로컬 테스트 호스트 프로젝트
+/D3D11ImageViewHost/
 Debug/
 Release/
 x64/

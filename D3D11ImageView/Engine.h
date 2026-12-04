@@ -8,6 +8,7 @@
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
+#include "Export.h"
 #include "Layer.h"
 
 #include <memory> // for std::unique_ptr
@@ -32,8 +33,8 @@ namespace D3D11ImageView
         Engine& operator=(Engine&&) = delete;
 
     public:
-        HRESULT Initialize(HWND window);
-        void Shutdown() noexcept;
+        D3D11IMAGEVIEW_API HRESULT Initialize(HWND window);
+        D3D11IMAGEVIEW_API void Shutdown() noexcept;
 
         // 초기화하지 않은 레이어를 전달한다. 실패해도 전달한 객체는 정리된다.
         // 엔진과 같은 스레드에서 Render 호출 밖에서 등록한다.
