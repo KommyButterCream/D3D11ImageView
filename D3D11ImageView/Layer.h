@@ -32,7 +32,8 @@ namespace D3D11ImageView
             return RenderApi::D3D11;
         }
 
-        // Engine이 등록 중 호출한다. 실패 원인은 HRESULT로 반환한다.
+        // Engine이 등록 중 호출한다. ImageView를 통한 등록은 렌더 스레드에서 비동기로 실행한다.
+        // 콜백에서 UI 완료를 기다리거나 ImageView를 파괴하지 않는다.
         // Initialize/Render의 C++ 예외는 엔진이 HRESULT로 변환한다.
         virtual HRESULT Initialize(ID3D11Device& device) = 0;
 
@@ -45,6 +46,7 @@ namespace D3D11ImageView
         // Shutdown, 소멸자, GetRenderApi는 noexcept 계약을 지켜야 한다.
         virtual void Shutdown() noexcept = 0;
 
+        // ImageView 등록 후에는 렌더 스레드에서만 변경한다. UI 직접 변경은 동기화되지 않는다.
         void SetVisible(bool visible) noexcept
         {
             m_visible = visible;

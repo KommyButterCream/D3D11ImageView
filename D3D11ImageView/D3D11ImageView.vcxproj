@@ -190,5 +190,6 @@
     <ClCompile Include="ImageView_Impl_WMHandler.cpp" />
     <ClInclude Include="ImageView_Impl.h" />
     <ClCompile Include="ImageView_Impl_Window.cpp" />
+    <ClCompile Include="ImageView_Impl_RenderThread.cpp" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,8 @@
-#include "ImageView_Impl.h"
+﻿#include "ImageView_Impl.h"
 
 #include <climits>   // for INT_MAX
 #include <cwchar>    // for std::swprintf
 #include <exception> // for std::terminate
-#include <new>       // for std::bad_alloc
 
 #pragma comment(lib, "User32.lib")
 
@@ -26,7 +25,7 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_window || m_rendering)
+        if (m_window || m_lifecycleBusy)
         {
             return E_UNEXPECTED;
         }
@@ -82,27 +81,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        try
-        {
-            result = m_engine.Initialize(window);
-        }
-        catch (const std::bad_alloc&)
-        {
-            result = E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            result = E_FAIL;
-        }
-
-        if (SUCCEEDED(result))
-        {
-            m_frameWait = CreateThreadpoolWait(FrameReady, this, nullptr);
-            if (!m_frameWait)
-            {
-                result = HRESULT_FROM_WIN32(GetLastError());
-            }
-        }
+        result = StartRenderThread(window);
 
         if (FAILED(result))
         {
@@ -119,6 +98,7 @@ namespace D3D11ImageView
         if (FAILED(result))
         {
             Destroy();
+            m_lastResult = result;
         }
 
         return result;
@@ -133,19 +113,29 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (m_rendering)
+        if (m_lifecycleBusy)
         {
             return E_UNEXPECTED;
         }
 
+        // 렌더 스레드가 HWND를 사용하는 동안에는 창을 유지한다.
+        CleanupWindow();
+        m_lifecycleBusy = true;
+
+        HRESULT destroyResult = S_OK;
         if (m_window && !DestroyWindow(m_window))
         {
-            return HRESULT_FROM_WIN32(GetLastError());
+            destroyResult = HRESULT_FROM_WIN32(GetLastError());
         }
 
-        CleanupWindow();
+        if (SUCCEEDED(destroyResult))
+        {
+            destroyResult = ReleaseClass();
+        }
 
-        return ReleaseClass();
+        m_lifecycleBusy = false;
+
+        return destroyResult;
     }
 
     HRESULT ImageView_Impl::SetBounds(const RECT& bounds) noexcept
@@ -205,27 +195,15 @@ namespace D3D11ImageView
     {
         m_ready = false;
 
-        // 엔진이 DXGI 핸들을 닫기 전에 대기를 취소하고 실행 중 콜백을 끝낸다.
-        if (m_frameWait)
+        StopPan();
+        StopRenderThread();
+
+        const HRESULT asyncResult = m_asyncResult.load();
+        if (FAILED(asyncResult) && asyncResult != E_ABORT)
         {
-            SetThreadpoolWait(m_frameWait, nullptr, nullptr);
-            WaitForThreadpoolWaitCallbacks(m_frameWait, TRUE);
-            CloseThreadpoolWait(m_frameWait);
-            m_frameWait = nullptr;
+            m_lastResult = asyncResult;
         }
 
-        if (m_window)
-        {
-            KillTimer(m_window, OcclusionTimer);
-        }
-
-        CancelInteraction();
-
-        m_engine.Shutdown();
-        m_requested = false;
-        m_waitArmed = false;
-        m_frameReady = false;
-        m_occluded = false;
         m_asyncResult.store(S_OK);
     }
 }

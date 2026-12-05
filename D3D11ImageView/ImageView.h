@@ -24,17 +24,21 @@ namespace D3D11ImageView
         ImageView(ImageView&&) = delete;
         ImageView& operator=(ImageView&&) = delete;
 
-        // bounds는 부모 클라이언트 좌표다. 부모 파괴 시 자식과 GPU 자원도 정리된다.
+        // bounds는 부모 클라이언트 좌표다. 렌더 스레드의 초기화 결과까지 기다린다.
+        // 부모 파괴 시에도 렌더 스레드 종료와 GPU 자원 정리를 완료한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Create(HWND parent, const RECT& bounds);
         D3D11IMAGEVIEW_API HRESULT Destroy() noexcept;
         D3D11IMAGEVIEW_API HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;
+        // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
 
-        // 데이터·레이어 변경은 내부적으로 다시 그리기를 요청한다.
+        // 이미지 데이터는 반환 전에 복사한다. S_OK는 실행 완료가 아닌 명령 접수다.
+        // GPU 작업 실패는 GetLastResult로 확인하며, 종료 시 미실행 명령은 취소된다.
         D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
+        // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;
@@ -44,7 +48,8 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT SetZoomAnimationEnabled(bool enabled) noexcept;
         D3D11IMAGEVIEW_API HRESULT SetPanInertiaEnabled(bool enabled) noexcept;
 
-        // 외부에서 소유한 레이어 데이터를 변경한 뒤 호출한다. 렌더링 오류 재시도에도 사용한다.
+        // 외부 공유 데이터를 자체 동기화로 갱신한 뒤 요청한다. 레이어는 Engine이 소유한다.
+        // 등록한 레이어/COM 자원에 UI에서 직접 접근하지 않는다. 오류 상태를 초기화하지 않는다.
         D3D11IMAGEVIEW_API HRESULT RequestRender() noexcept;
 
     private:

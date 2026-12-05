@@ -1,15 +1,18 @@
-#pragma once
+﻿#pragma once
 
 #include "Camera.h"
 #include "Layer.h"
 #include "Engine.h"
-#include "FrameClock.h"
 #include "PanVelocity.h"
 
 #include <atomic>  // for std::atomic
 #include <cstdint> // for std::uint8_t
 #include <memory>  // for std::unique_ptr
 #include <span>    // for std::span
+#include <stop_token> // for std::stop_token
+#include <thread>     // for std::jthread
+#include <mutex>  // for std::mutex
+#include <vector> // for std::vector
 
 namespace D3D11ImageView
 {
@@ -44,36 +47,100 @@ namespace D3D11ImageView
         HRESULT RequestRender() noexcept;
 
     private:
-        static constexpr UINT UM_FRAME_READY_MESSAGE = WM_APP + 0x2D1;
-        static constexpr UINT_PTR OcclusionTimer = 1;
-        static constexpr UINT OcclusionInterval = 100;
         static inline const wchar_t ModuleAnchor = L'V';
+        static constexpr UINT InitialCommandCapacity = 256;
 
+        struct RenderCommand
+        {
+            enum class Type
+            {
+                Resize,
+                FitImage,
+                ActualSize,
+                ZoomAt,
+                PanBy,
+                StartPanInertia,
+                StopAnimation,
+                SetZoomAnimationEnabled,
+                SetPanInertiaEnabled,
+                SetImageBGRA8,
+                SetImageGray8,
+                ClearImage,
+                SetImageVisible,
+                ToggleImageVisible,
+                AddLayer
+            };
+
+            Type type = Type::Resize;
+
+            UINT width = 0;
+            UINT height = 0;
+            UINT stride = 0;
+
+            Point2D viewPoint{};
+            Point2D viewDelta{};
+            Point2D velocity{};
+            double factor = 1.0;
+            bool enabled = false;
+
+            // 호출자의 원본 메모리와 독립적으로 이미지 데이터를 보관한다.
+            std::vector<std::uint8_t> pixels;
+
+            // 처리 전까지 명령이 레이어를 소유한다.
+            std::unique_ptr<Layer> layer;
+        };
+
+    private:
         Engine m_engine;
         HWND m_window = nullptr;
         HMODULE m_module = nullptr;
         ATOM m_classAtom = 0;
         wchar_t m_className[96]{};
         DWORD m_threadId = GetCurrentThreadId();
-        PTP_WAIT m_frameWait = nullptr;
         std::atomic<HRESULT> m_asyncResult{ S_OK };
         HRESULT m_lastResult = S_OK;
         bool m_ready = false; // 창·Engine·대기 객체 초기화가 끝나 사용 가능한가
-        bool m_rendering = false;
-        bool m_requested = false;
-        bool m_waitArmed = false;
-        bool m_frameReady = false;
-        bool m_clockRunning = false;
-        bool m_occluded = false;
         bool m_panning = false;
-        ULONGLONG m_nextOcclusionCheck = 0;
         POINT m_lastMousePosition{};
-        FrameClock m_clock;
         PanVelocity m_panVelocity;
 
+        // 창을 생성하기 전의 설정과 재생성 시 적용할 설정을 보관한다.
+        bool m_zoomAnimationEnabled = true;
+        bool m_panInertiaEnabled = true;
+
+        // 명령 목록을 넣고 꺼내는 짧은 구간만 보호한다.
+        std::mutex m_commandMutex;
+        std::vector<RenderCommand> m_renderCommands;
+
+        bool m_lifecycleBusy = false; // 시작·종료 대기 중 UI의 변경 API 재진입을 막는다.
+        HANDLE m_renderWakeEvent = nullptr;  // 작업 도착과 종료 요청 시 렌더 스레드를 깨운다.
+        std::jthread m_renderThread; // 사용하는 멤버보다 뒤에 선언하며, 실제 종료는 명시적으로 처리한다.
+
         HRESULT CheckThread() const noexcept;
+
+        HRESULT PostRenderCommand(RenderCommand command) noexcept;
+        HRESULT PostImageCommand(
+            RenderCommand::Type type,
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels) noexcept;
+
+        HRESULT ProcessRenderCommands(
+            std::stop_token stopToken,
+            std::vector<RenderCommand>& commands) noexcept;
+
+        HRESULT StartRenderThread(HWND window);
+        void StopRenderThread() noexcept;
+
+        void RenderThreadMain(
+            std::stop_token stopToken,
+            HWND window,
+            HANDLE initializationCompleted,
+            HRESULT& initializationResult) noexcept;
+
+
         HRESULT CheckReady() const noexcept;
-        static void CALLBACK FrameReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT result) noexcept;
         void StopPan() noexcept;
         void CancelInteraction() noexcept;
         void RecordError(HRESULT result) noexcept;
@@ -81,16 +148,14 @@ namespace D3D11ImageView
         void CleanupWindow() noexcept;
         HRESULT ReleaseClass() noexcept;
         static bool ValidBounds(const RECT& bounds, bool allowEmpty) noexcept;
-        HRESULT PumpFrame();
         void UpdatePan(POINT current);
         LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
         static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) noexcept;
 
         // 메시지별 처리는 WMHandler.cpp에 모은다.
         LRESULT OnPaint();
-        LRESULT OnFrameReady();
-        LRESULT OnTimer(WPARAM wParam, LPARAM lParam);
         LRESULT OnSize();
+        LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
         LRESULT OnLButtonDown();
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);
