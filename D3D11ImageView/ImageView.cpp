@@ -1,14 +1,16 @@
 ﻿#include "ImageView.h"
 #include "ImageView_Impl.h"
 
-#include <cstdint>   // for std::uint8_t
+#include <cstdint>   // for std::uint8_t, std::uint64_t
 #include <memory>    // for std::make_unique, std::unique_ptr
 #include <span>      // for std::span
 #include <utility>   // for std::move
 
 namespace D3D11ImageView
 {
-    ImageView::ImageView() 
+
+    // --- 생성 · 소멸 --- //
+    ImageView::ImageView()
         : m_impl(std::make_unique<ImageView_Impl>())
     {
 
@@ -16,6 +18,7 @@ namespace D3D11ImageView
 
     ImageView::~ImageView() noexcept = default;
 
+    // --- 윈도우 · 상태 조회 --- //
     HRESULT ImageView::Create(HWND parent, const RECT& bounds)
     {
         return m_impl->Create(parent, bounds);
@@ -41,6 +44,7 @@ namespace D3D11ImageView
         return m_impl->GetLastResult();
     }
 
+    // --- 단일 이미지 입력 --- //
     HRESULT ImageView::SetImageTexture(ID3D11Texture2D* texture)
     {
         return m_impl->SetImageTexture(texture);
@@ -66,6 +70,27 @@ namespace D3D11ImageView
         return m_impl->ClearImage();
     }
 
+    // --- 공유 텍스처 풀 --- //
+    HRESULT ImageView::RegisterTexturePool(
+        std::span<const TexturePoolSlot> slots,
+        FrameReturnedCallback onFrameReturned,
+        void* userData,
+        std::uint64_t& poolGeneration)
+    {
+        return m_impl->RegisterTexturePool(slots, onFrameReturned, userData, poolGeneration);
+    }
+
+    HRESULT ImageView::SubmitTextureFrame(const SharedFrameId& frame)
+    {
+        return m_impl->SubmitTextureFrame(frame);
+    }
+
+    HRESULT ImageView::UnregisterTexturePool(std::uint64_t poolGeneration)
+    {
+        return m_impl->UnregisterTexturePool(poolGeneration);
+    }
+
+    // --- 레이어 · 표시 --- //
     HRESULT ImageView::AddLayer(std::unique_ptr<Layer> layer)
     {
         return m_impl->AddLayer(std::move(layer));
@@ -76,6 +101,7 @@ namespace D3D11ImageView
         return m_impl->SetImageVisible(visible);
     }
 
+    // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView::FitImage() noexcept
     {
         return m_impl->FitImage();
@@ -106,6 +132,7 @@ namespace D3D11ImageView
         return m_impl->SetPanInertiaEnabled(enabled);
     }
 
+    // --- 렌더 요청 --- //
     HRESULT ImageView::RequestRender() noexcept
     {
         return m_impl->RequestRender();

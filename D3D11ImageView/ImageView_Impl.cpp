@@ -1,15 +1,20 @@
 ﻿#include "ImageView_Impl.h"
 
-#include <cstdint> // for std::uint8_t
+#include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <cstddef> // for std::size_t
 #include <new>     // for std::bad_alloc
-#include <memory>  // for std::unique_ptr
+#include <memory>  // for std::unique_ptr, std::make_unique
 #include <span>    // for std::span
 #include <utility> // for std::move
 #include <cmath> // for std::isfinite
+#include <limits> // for std::numeric_limits
+#include <vector> // for std::vector
+#include <mutex> // for std::lock_guard, std::mutex
 
 namespace D3D11ImageView
 {
+
+    // --- 윈도우 · 상태 조회 --- //
     HRESULT ImageView_Impl::GetLastResult() const noexcept
     {
         const HRESULT asyncResult = m_asyncResult.load();
@@ -17,6 +22,7 @@ namespace D3D11ImageView
         return FAILED(asyncResult) ? asyncResult : m_lastResult;
     }
 
+    // --- 단일 이미지 입력 --- //
     HRESULT ImageView_Impl::SetImageTexture(ID3D11Texture2D* texture)
     {
         const HRESULT readyResult = CheckReady();
@@ -107,10 +113,151 @@ namespace D3D11ImageView
         return PostRenderCommand(std::move(command));
     }
 
+    // --- 공유 텍스처 풀 --- //
+    HRESULT ImageView_Impl::RegisterTexturePool(
+        std::span<const TexturePoolSlot> slots,
+        FrameReturnedCallback onFrameReturned,
+        void* userData,
+        std::uint64_t& poolGeneration)
+    {
+        poolGeneration = 0;
+
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (m_activePoolGeneration != 0)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (m_lastPoolGeneration == (std::numeric_limits<std::uint64_t>::max)())
+        {
+            return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        }
+
+        std::unique_ptr<TexturePoolRegistration> registration;
+
+        const HRESULT createResult = CreateTexturePoolRegistration(
+            slots,
+            onFrameReturned,
+            registration);
+
+        if (FAILED(createResult))
+        {
+            return createResult;
+        }
+
+        std::vector<std::uint64_t> pendingSequences;
+
+        try
+        {
+            pendingSequences.resize(slots.size(), 0);
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+
+        const std::uint64_t generation = ++m_lastPoolGeneration;
+        registration->m_poolGeneration = generation;
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::RegisterTexturePool;
+        command.poolRegistration = std::move(registration);
+
+        const HRESULT registerResult = PostRenderCommandAndWait(std::move(command));
+
+        if (FAILED(registerResult))
+        {
+            return registerResult;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+
+            m_slotPendingSequences.swap(pendingSequences);
+            m_lastSubmittedSequence = 0;
+            m_activePoolGeneration = generation;
+        }
+
+        m_frameReturnedCallback = onFrameReturned;
+        m_frameReturnedUserData = userData;
+        poolGeneration = generation;
+
+        return S_OK;
+    }
+
+    HRESULT ImageView_Impl::SubmitTextureFrame(const SharedFrameId& frame)
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SubmitTextureFrame;
+        command.frame = frame;
+        command.onFrameReturned = m_frameReturnedCallback;
+        command.frameUserData = m_frameReturnedUserData;
+
+        return PostRenderCommand(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::UnregisterTexturePool(std::uint64_t poolGeneration)
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (poolGeneration == 0 || poolGeneration != m_activePoolGeneration)
+        {
+            return E_INVALIDARG;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::UnregisterTexturePool;
+        command.poolGeneration = poolGeneration;
+
+        const HRESULT result = PostRenderCommandAndWait(std::move(command));
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 실제 풀 해제가 성공한 경우에만 접수 상태도 정리한다.
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+
+            m_slotPendingSequences.clear();
+            m_lastSubmittedSequence = 0;
+            m_activePoolGeneration = 0;
+        }
+
+        m_frameReturnedCallback = nullptr;
+        m_frameReturnedUserData = nullptr;
+
+        return S_OK;
+    }
+
+    // --- 레이어 · 표시 --- //
     HRESULT ImageView_Impl::AddLayer(std::unique_ptr<Layer> layer)
     {
         const HRESULT ready = CheckReady();
-        
+
         if (FAILED(ready))
         {
             return ready;
@@ -137,6 +284,7 @@ namespace D3D11ImageView
         return PostRenderCommand(std::move(command));
     }
 
+    // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView_Impl::FitImage() noexcept
     {
         RenderCommand command{};
@@ -181,7 +329,7 @@ namespace D3D11ImageView
     HRESULT ImageView_Impl::PanBy(Point2D viewDelta) noexcept
     {
         const HRESULT result = CheckReady();
-        
+
         if (FAILED(result))
         {
             return result;
@@ -262,16 +410,140 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    // --- 렌더 요청 --- //
     HRESULT ImageView_Impl::RequestRender() noexcept
     {
         return QueueRender();
     }
 
+    // --- 호출 규칙 · 상태 검사 --- //
     HRESULT ImageView_Impl::CheckThread() const noexcept
     {
         return GetCurrentThreadId() == m_threadId ? S_OK : RPC_E_WRONG_THREAD;
     }
 
+    HRESULT ImageView_Impl::CheckReady() const noexcept
+    {
+        const HRESULT result = CheckThread();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        return m_ready && !m_lifecycleBusy
+            ? S_OK
+            : E_UNEXPECTED;
+    }
+
+    void ImageView_Impl::RecordError(HRESULT result) noexcept
+    {
+        CancelInteraction();
+
+        // 취소 명령의 결과보다 원래 발생한 오류를 보존한다.
+        m_lastResult = result;
+    }
+
+    // --- 공유 풀 등록 · 프레임 접수 검사 --- //
+    HRESULT ImageView_Impl::CreateTexturePoolRegistration(
+        std::span<const TexturePoolSlot> slots,
+        FrameReturnedCallback onFrameReturned,
+        std::unique_ptr<TexturePoolRegistration>& registration) noexcept
+    {
+        if (slots.empty() || onFrameReturned == nullptr)
+        {
+            return E_INVALIDARG;
+        }
+
+        // 슬롯 개수를 32비트 범위로 제한한다.
+        if (slots.size() > (std::numeric_limits<std::uint32_t>::max)())
+        {
+            return E_INVALIDARG;
+        }
+
+        for (const auto& slot : slots)
+        {
+            if (slot.m_sharedHandle == nullptr ||
+                slot.m_sharedHandle == INVALID_HANDLE_VALUE)
+            {
+                return E_INVALIDARG;
+            }
+        }
+
+        try
+        {
+            auto candidate = std::make_unique<TexturePoolRegistration>();
+
+            candidate->m_slots.reserve(slots.size());
+            candidate->m_handles.reserve(slots.size());
+
+            const HANDLE process = GetCurrentProcess();
+
+            for (const auto& slot : slots)
+            {
+                HANDLE duplicatedHandle = nullptr;
+
+                if (!DuplicateHandle(
+                    process,
+                    slot.m_sharedHandle,
+                    process,
+                    &duplicatedHandle,
+                    0,
+                    FALSE,
+                    DUPLICATE_SAME_ACCESS))
+                {
+                    return HRESULT_FROM_WIN32(GetLastError());
+                }
+
+                UniqueHandle ownedHandle(duplicatedHandle);
+                TexturePoolSlot copiedSlot = slot;
+                copiedSlot.m_sharedHandle = ownedHandle.get();
+
+                candidate->m_handles.push_back(std::move(ownedHandle));
+                candidate->m_slots.push_back(copiedSlot);
+            }
+
+            // 모든 슬롯의 복제가 성공했을 때만 출력값을 교체한다.
+            registration = std::move(candidate);
+
+            return S_OK;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
+    HRESULT ImageView_Impl::ValidateTextureFrameLocked(const SharedFrameId& frame) const noexcept
+    {
+        if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_activePoolGeneration)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (frame.m_slotIndex >= m_slotPendingSequences.size())
+        {
+            return E_INVALIDARG;
+        }
+
+        if (frame.m_sequence == 0 || frame.m_sequence <= m_lastSubmittedSequence)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (m_slotPendingSequences[frame.m_slotIndex] != 0)
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        return S_OK;
+    }
+
+    // --- 명령 큐 · 동기 완료 --- //
     HRESULT ImageView_Impl::PostImageCommand(
         RenderCommand::Type type,
         UINT width,
@@ -344,20 +616,6 @@ namespace D3D11ImageView
         {
             return E_FAIL;
         }
-    }
-
-    HRESULT ImageView_Impl::CheckReady() const noexcept
-    {
-        const HRESULT result = CheckThread();
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        return m_ready && !m_lifecycleBusy
-            ? S_OK
-            : E_UNEXPECTED;
     }
 
 }

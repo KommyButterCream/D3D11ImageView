@@ -8,6 +8,8 @@
 
 namespace D3D11ImageView
 {
+
+    // --- 생성 · 소멸 --- //
     ImageView_Impl::~ImageView_Impl() noexcept
     {
         // 살아 있는 HWND를 다른 스레드에서 파괴하면 콜백 수명을 보장할 수 없다.
@@ -17,6 +19,7 @@ namespace D3D11ImageView
         }
     }
 
+    // --- 윈도우 · 상태 조회 --- //
     HRESULT ImageView_Impl::Create(HWND parent, const RECT& bounds)
     {
         const HRESULT threadResult = CheckThread();
@@ -167,12 +170,21 @@ namespace D3D11ImageView
         return m_window;
     }
 
+    // --- 윈도우 수명 · 메시지 진입점 --- //
     void ImageView_Impl::CleanupWindow() noexcept
     {
         m_ready = false;
 
         StopPan();
         StopRenderThread();
+
+        // 렌더 스레드가 종료되어 슬롯 상태에 동시 접근하지 않는다.
+        m_slotPendingSequences.clear();
+        m_lastSubmittedSequence = 0;
+        m_activePoolGeneration = 0;
+
+        m_frameReturnedCallback = nullptr;
+        m_frameReturnedUserData = nullptr;
 
         const HRESULT asyncResult = m_asyncResult.load();
         if (FAILED(asyncResult) && asyncResult != E_ABORT)

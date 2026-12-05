@@ -1,30 +1,30 @@
-#pragma once
+﻿#pragma once
 
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
 #include <dxgi1_3.h>    // for IDXGISwapChain2
 #include <d2d1_1.h> // for ID2D1Factory1, ID2D1Device, ID2D1DeviceContext, ID2D1Bitmap1
 #include <dwrite.h> // for IDWriteFactory
-
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
-#include "Export.h"
 #include "Layer.h"
+#include "TexturePoolTypes.h"
 
 #include <memory> // for std::unique_ptr
 #include <vector> // for std::vector
-#include <cstdint> // for std::uint8_t
+#include <cstdint> // for std::uint8_t, std::uint64_t
 #include <span>    // for std::span
 
 namespace D3D11ImageView
 {
     class ImageLayer;
 
+    // DLL 내부 렌더러다. 외부 프로그램은 ImageView를 통해 사용한다.
 	class Engine
 	{
     public:
-        D3D11IMAGEVIEW_API Engine();
-        D3D11IMAGEVIEW_API ~Engine() noexcept;
+        Engine();
+        ~Engine() noexcept;
 
         // 엔진의 GPU 자원과 상태를 다른 객체로 복제하거나 이전하지 않는다.
         Engine(const Engine&) = delete;
@@ -33,49 +33,57 @@ namespace D3D11ImageView
         Engine& operator=(Engine&&) = delete;
 
     public:
-        D3D11IMAGEVIEW_API HRESULT Initialize(HWND window);
-        D3D11IMAGEVIEW_API void Shutdown() noexcept;
+        HRESULT Initialize(HWND window);
+        void Shutdown() noexcept;
 
         // 초기화하지 않은 레이어의 소유권을 전달한다. 실패해도 객체는 파괴된다.
         // 엔진과 같은 스레드에서, 레이어 콜백 밖에서 등록한다.
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
+        [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
 
         // 반환값이 true이면 애니메이션을 위해 다음 프레임도 필요
-        [[nodiscard]] D3D11IMAGEVIEW_API bool Update(double deltaSeconds) noexcept;
+        [[nodiscard]] bool Update(double deltaSeconds) noexcept;
 
-        D3D11IMAGEVIEW_API HRESULT Render();
-        D3D11IMAGEVIEW_API HRESULT TestPresent();
-        D3D11IMAGEVIEW_API HRESULT Resize(UINT width, UINT height);
+        HRESULT Render();
+        HRESULT TestPresent();
+        HRESULT Resize(UINT width, UINT height);
 
-        D3D11IMAGEVIEW_API HRESULT SetImageTexture(ID3D11Texture2D* texture);
-        D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
-        D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(
+        HRESULT SetImageTexture(ID3D11Texture2D* texture);
+        HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
+        HRESULT RegisterTexturePool(
+            std::uint64_t poolGeneration,
+            std::span<const TexturePoolSlot> slots) noexcept;
+        [[nodiscard]] FrameReturnInfo CopyTextureFrame(const SharedFrameId& frame) noexcept;
+        [[nodiscard]] FrameReturnInfo DiscardTextureFrame(
+            const SharedFrameId& frame, FrameReturnReason reason) noexcept;
+        HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
+
+        HRESULT SetImageBGRA8(
             UINT width, 
             UINT height, 
             UINT stride, 
             std::span<const std::uint8_t> pixels);
-        D3D11IMAGEVIEW_API HRESULT SetImageGray8(
+        HRESULT SetImageGray8(
             UINT width,
             UINT height,
             UINT stride,
             std::span<const std::uint8_t> pixels);
 
-        D3D11IMAGEVIEW_API void ClearImage() noexcept;
+        void ClearImage() noexcept;
 
         // 표시 상태가 실제로 변경되었으면 true를 반환한다.
-        D3D11IMAGEVIEW_API bool SetImageVisible(bool visible) noexcept;
-        [[nodiscard]] D3D11IMAGEVIEW_API bool IsImageVisible() const noexcept;
+        bool SetImageVisible(bool visible) noexcept;
+        [[nodiscard]] bool IsImageVisible() const noexcept;
 
-        D3D11IMAGEVIEW_API bool FitImage() noexcept;
-        D3D11IMAGEVIEW_API bool ActualSize() noexcept;
-        D3D11IMAGEVIEW_API bool ZoomAt(Point2D viewPoint, double factor) noexcept;
-        D3D11IMAGEVIEW_API bool PanBy(Point2D viewDelta) noexcept;
-        D3D11IMAGEVIEW_API bool StartPanInertia(Point2D velocity) noexcept;
+        bool FitImage() noexcept;
+        bool ActualSize() noexcept;
+        bool ZoomAt(Point2D viewPoint, double factor) noexcept;
+        bool PanBy(Point2D viewDelta) noexcept;
+        bool StartPanInertia(Point2D velocity) noexcept;
 
-        D3D11IMAGEVIEW_API void StopAnimation() noexcept;
-        D3D11IMAGEVIEW_API void SetZoomAnimationEnabled(bool enabled) noexcept;
-        D3D11IMAGEVIEW_API void SetPanInertiaEnabled(bool enabled) noexcept;
+        void StopAnimation() noexcept;
+        void SetZoomAnimationEnabled(bool enabled) noexcept;
+        void SetPanInertiaEnabled(bool enabled) noexcept;
 
         HANDLE GetFrameLatencyWaitableObject() const noexcept
         {
@@ -84,6 +92,8 @@ namespace D3D11ImageView
 
     private:
         [[nodiscard]] bool HasImage() const noexcept;
+
+        void UpdateCameraForImage(bool fitToView) noexcept;
 
         HRESULT UploadImage(
             UINT width, 

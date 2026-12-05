@@ -32,14 +32,14 @@ namespace D3D11ImageView
             return RenderApi::D3D11;
         }
 
-        // Engine이 등록 중 호출한다. ImageView를 통한 등록은 렌더 스레드에서 비동기로 실행한다.
+        // ImageView::AddLayer로 접수된 후 DLL 렌더 스레드에서 호출한다.
         // 콜백에서 UI 완료를 기다리거나 ImageView를 파괴하지 않는다.
-        // Initialize/Render의 C++ 예외는 엔진이 HRESULT로 변환한다.
+        // Initialize/Render의 C++ 예외는 DLL이 HRESULT로 변환한다.
         virtual HRESULT Initialize(ID3D11Device& device) = 0;
 
-        // 프레임 참조는 호출 중에만 사용한다. D2D BeginDraw/EndDraw는 Engine이 담당한다.
+        // 프레임 참조는 호출 중에만 사용한다. D2D BeginDraw/EndDraw는 DLL이 담당한다.
         // PushAxisAlignedClip/PushLayer는 실패나 예외가 발생해도 대응하는 Pop으로 정리한다.
-        // 콜백 중 Engine의 Render/Shutdown/AddLayer를 다시 호출하지 않는다.
+        // 콜백에서 UI 전용 ImageView API를 호출하지 않는다. UI에는 메시지 등으로 알린다.
         virtual HRESULT Render(const FrameContext& frameContext) = 0;
 
         // 부분 초기화와 반복 호출에도 안전해야 한다. 소멸자에서도 소유 자원을 정리한다.

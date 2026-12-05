@@ -1,12 +1,15 @@
 ﻿#pragma once
 
 #include "Layer.h"
+#include "TexturePoolTypes.h"
 
-#include <cstdint> // for std::uint8_t, std::uint32_t
-#include <span>    // for std::span
-
+#include <dxgi.h> // for IDXGIKeyedMutex
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+#include <vector> // for std::vector
+#include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
+#include <span>    // for std::span
 
 namespace D3D11ImageView
 {
@@ -23,6 +26,14 @@ namespace D3D11ImageView
         HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
 
         HRESULT SetImageSharedTexture(ID3D11DeviceContext& context, HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
+
+        HRESULT RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots) noexcept;
+
+        [[nodiscard]] FrameReturnInfo CopyTextureFrame(ID3D11DeviceContext& context, const SharedFrameId& frame) noexcept;
+
+        [[nodiscard]] FrameReturnInfo DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept;
+
+        HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
         HRESULT SetImageBGRA8(
             std::uint32_t width,
@@ -54,9 +65,28 @@ namespace D3D11ImageView
         }
 
     private:
+        struct RegisteredTextureSlot
+        {
+            Microsoft::WRL::ComPtr<ID3D11Texture2D> m_texture;
+            Microsoft::WRL::ComPtr<IDXGIKeyedMutex> m_keyedMutex;
+
+            std::uint64_t m_acquireKey = 1;
+            std::uint64_t m_releaseKey = 0;
+        };
+
+        FrameReturnInfo ProcessTextureFrame(ID3D11DeviceContext* context,
+            const SharedFrameId& frame, FrameReturnReason reason) noexcept;
+
+        // context가 nullptr이면 복사 없이 공유 접근 권한만 반환한다.
+        HRESULT ProcessSharedTexture(ID3D11DeviceContext* context,
+            ID3D11Texture2D& texture, IDXGIKeyedMutex& keyedMutex,
+            UINT64 acquireKey, UINT64 releaseKey) noexcept;
+
         HRESULT OpenSharedTexture(HANDLE sharedHandle, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture);
 
         HRESULT CopyImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture) noexcept;
+
+        void ClearTexturePool() noexcept;
 
         HRESULT UploadImage(
             std::uint32_t width,
@@ -68,6 +98,11 @@ namespace D3D11ImageView
     private:
         // 초기화에 사용한 장치의 참조를 보관해 이후 이미지 업로드에 사용한다.
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+
+        // 렌더 스레드에서만 접근하는 등록된 GPU 리소스다.
+        std::vector<RegisteredTextureSlot> m_poolSlots;
+        std::uint64_t m_poolGeneration = 0;
+
 
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;

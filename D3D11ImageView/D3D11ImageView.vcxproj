@@ -177,6 +177,7 @@
     <ClInclude Include="OverlayLayer.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
+    <ClInclude Include="TexturePoolTypes.h" />
     <ClInclude Include="UniqueHandle.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
@@ -193,4 +194,18 @@
     <ClCompile Include="ImageView_Impl_Window.cpp" />
     <ClCompile Include="ImageView_Impl_RenderThread.cpp" />
   </ItemGroup>
+  <!-- 소스 헤더 위치는 유지하고 배포용 공개 헤더만 복사한다. -->
+  <ItemGroup>
+    <PublicHeader Include="ImageView.h" />
+    <PublicHeader Include="Layer.h" />
+    <PublicHeader Include="FrameContext.h" />
+    <PublicHeader Include="Camera.h" />
+    <PublicHeader Include="ShapeDrawing.h" />
+    <PublicHeader Include="TexturePoolTypes.h" />
+    <PublicHeader Include="Export.h" />
+  </ItemGroup>
+  <Target Name="PublishPublicHeaders" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)include" />
+    <Copy SourceFiles="@(PublicHeader)" DestinationFolder="$(OutDir)include" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

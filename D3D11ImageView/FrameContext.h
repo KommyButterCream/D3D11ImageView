@@ -10,7 +10,7 @@
 
 namespace D3D11ImageView
 {
-	// 참조 대상은 Engine이 소유, 레이어는 렌더링 호출 중에만 사용
+	// 참조 대상은 DLL이 소유하며 레이어는 렌더링 호출 중에만 사용한다.
 	struct FrameContext
 	{
 		ID3D11DeviceContext& m_context;

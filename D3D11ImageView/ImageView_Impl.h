@@ -1,17 +1,21 @@
 ﻿#pragma once
 
-#include <d3d11.h>    // for ID3D11Texture2D
-#include <wrl/client.h> // for Microsoft::WRL::ComPtr
-
+// --- 프로젝트 헤더 --- //
 #include "Camera.h"
 #include "Layer.h"
 #include "Engine.h"
 #include "PanVelocity.h"
 #include "UniqueHandle.h"
+#include "TexturePoolTypes.h"
 
+// --- Windows · Direct3D --- //
+#include <d3d11.h>    // for ID3D11Texture2D
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+// --- 표준 라이브러리 --- //
 #include <atomic>  // for std::atomic
-#include <cstdint> // for std::uint8_t
-#include <memory>  // for std::unique_ptr
+#include <cstdint> // for std::uint8_t, std::uint64_t
+#include <memory>  // for std::unique_ptr, std::shared_ptr
 #include <span>    // for std::span
 #include <stop_token> // for std::stop_token
 #include <thread>     // for std::jthread
@@ -24,6 +28,7 @@ namespace D3D11ImageView
     class ImageView_Impl
     {
     public:
+        // --- 생성 · 소멸 --- //
         ImageView_Impl() = default;
         ~ImageView_Impl() noexcept;
 
@@ -32,31 +37,69 @@ namespace D3D11ImageView
         ImageView_Impl(ImageView_Impl&&) = delete;
         ImageView_Impl& operator=(ImageView_Impl&&) = delete;
 
+        // --- 윈도우 · 상태 조회 --- //
         [[nodiscard]] HRESULT Create(HWND parent, const RECT& bounds);
         HRESULT Destroy() noexcept;
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
 
+        // --- 단일 이미지 입력 --- //
         HRESULT SetImageTexture(ID3D11Texture2D* texture);
         HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
         HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT ClearImage() noexcept;
 
+        // --- 공유 텍스처 풀 --- //
+        [[nodiscard]] HRESULT RegisterTexturePool(
+            std::span<const TexturePoolSlot> slots,
+            FrameReturnedCallback onFrameReturned,
+            void* userData,
+            std::uint64_t& poolGeneration);
+        [[nodiscard]] HRESULT SubmitTextureFrame(const SharedFrameId& frame);
+        [[nodiscard]] HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
+
+        // --- 레이어 · 표시 --- //
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
+        // --- 카메라 · 애니메이션 --- //
         HRESULT FitImage() noexcept;
         HRESULT ActualSize() noexcept;
         HRESULT ZoomAt(Point2D viewPoint, double factor) noexcept;
         HRESULT PanBy(Point2D viewDelta) noexcept;
         HRESULT SetZoomAnimationEnabled(bool enabled) noexcept;
         HRESULT SetPanInertiaEnabled(bool enabled) noexcept;
+        // --- 렌더 요청 --- //
         HRESULT RequestRender() noexcept;
 
     private:
+        // --- 내부 상수 --- //
         static inline const wchar_t ModuleAnchor = L'V';
         static constexpr UINT InitialCommandCapacity = 256;
+
+        // --- 풀 등록 데이터 --- //
+        // 등록 요청 한 번을 위해 전달하고 RegisterTexturePool 에서 초기화되는 임시 객체
+        // 최종적으로 shared texture 는 ImageLayer 가 소유한다.
+        struct TexturePoolRegistration
+        {
+            std::uint64_t m_poolGeneration = 0;
+
+            // 입력과 동일한 슬롯 정보다. 핸들은 아래 소유 목록의 복제 핸들을 가리킨다.
+            std::vector<TexturePoolSlot> m_slots;
+
+            // 슬롯 정보와 별개로 복제 핸들의 수명만 관리한다.
+            std::vector<UniqueHandle> m_handles;
+        };
+
+        // --- 렌더 명령 · 동기 완료 데이터 --- //
+        struct RenderCommandCompletion
+        {
+            UniqueHandle m_event;
+
+            // 렌더 스레드가 기록하고, UI는 완료 신호 이후 읽는다.
+            HRESULT m_result = E_PENDING;
+        };
 
         struct RenderCommand
         {
@@ -75,6 +118,9 @@ namespace D3D11ImageView
                 SetImageGray8,
                 SetImageTexture,
                 SetImageSharedTexture,
+                RegisterTexturePool,
+                SubmitTextureFrame,
+                UnregisterTexturePool,
                 ClearImage,
                 SetImageVisible,
                 ToggleImageVisible,
@@ -106,39 +152,56 @@ namespace D3D11ImageView
             UINT64 acquireKey = 0;
             UINT64 releaseKey = 0;
 
+            // 등록 명령만 사용한다. 이동하거나 취소할 때 소유권도 함께 처리된다.
+            std::unique_ptr<TexturePoolRegistration> poolRegistration;
+
+            // 해제할 풀의 세대 번호다.
+            std::uint64_t poolGeneration = 0;
+
+            // 제출할 풀 세대, 슬롯 번호, 프레임 순번을 함께 보관한다.
+            SharedFrameId frame{};
+
+            // 프레임을 접수한 풀의 반환 콜백 정보다.
+            FrameReturnedCallback onFrameReturned = nullptr;
+            void* frameUserData = nullptr;
+
+            // 완료를 기다리는 명령만 사용한다.
+            std::shared_ptr<RenderCommandCompletion> completion;
+
             // 처리 전까지 명령이 레이어를 소유한다.
             std::unique_ptr<Layer> layer;
         };
 
     private:
-        Engine m_engine;
-        HWND m_window = nullptr;
-        HMODULE m_module = nullptr;
-        ATOM m_classAtom = 0;
-        wchar_t m_className[96]{};
-        DWORD m_threadId = GetCurrentThreadId();
-        std::atomic<HRESULT> m_asyncResult{ S_OK };
-        HRESULT m_lastResult = S_OK;
-        bool m_ready = false; // 창·Engine·대기 객체 초기화가 끝나 사용 가능한가
-        bool m_panning = false;
-        POINT m_lastMousePosition{};
-        PanVelocity m_panVelocity;
-
-        // 창을 생성하기 전의 설정과 재생성 시 적용할 설정을 보관한다.
-        bool m_zoomAnimationEnabled = true;
-        bool m_panInertiaEnabled = true;
-
-        // 명령 목록을 넣고 꺼내는 짧은 구간만 보호한다.
-        std::mutex m_commandMutex;
-        std::vector<RenderCommand> m_renderCommands;
-
-        bool m_lifecycleBusy = false; // 시작·종료 대기 중 UI의 변경 API 재진입을 막는다.
-        HANDLE m_renderWakeEvent = nullptr;  // 작업 도착과 종료 요청 시 렌더 스레드를 깨운다.
-        std::jthread m_renderThread; // 사용하는 멤버보다 뒤에 선언하며, 실제 종료는 명시적으로 처리한다.
-
+        // --- 호출 규칙 · 상태 검사 --- //
         HRESULT CheckThread() const noexcept;
+        HRESULT CheckReady() const noexcept;
+        void RecordError(HRESULT result) noexcept;
 
+        // --- 공유 풀 등록 · 프레임 접수 검사 --- //
+        static HRESULT CreateTexturePoolRegistration(
+            std::span<const TexturePoolSlot> slots,
+            FrameReturnedCallback onFrameReturned,
+            std::unique_ptr<TexturePoolRegistration>& registration) noexcept;
+
+        // UI 스레드에서 CheckReady 성공 후, m_commandMutex를 잡은 상태로 호출한다.
+        HRESULT ValidateTextureFrameLocked(const SharedFrameId& frame) const noexcept;
+
+        // --- 공유 프레임 반환 · 취소 (렌더 스레드) --- //
+        // 일치하는 미반환 프레임을 찾아 슬롯을 비웠을 때만 true를 반환한다.
+        [[nodiscard]] bool ReleaseTextureFrameSlot(const SharedFrameId& frame) noexcept;
+
+        // 실행하지 못한 프레임의 접근 권한을 반환하고 결과를 통지한다.
+        void CancelTextureFrame(RenderCommand& command) noexcept;
+
+        // 렌더 스레드에서 호출한다. 사용자 콜백은 내부 잠금 밖에서 실행한다.
+        void CompleteTextureFrame(RenderCommand& command, const FrameReturnInfo& info) noexcept;
+
+        // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
+        HRESULT PostRenderCommandAndWait(RenderCommand command) noexcept;
+        void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
+
         HRESULT PostImageCommand(
             RenderCommand::Type type,
             UINT width,
@@ -150,6 +213,7 @@ namespace D3D11ImageView
             std::stop_token stopToken,
             std::vector<RenderCommand>& commands) noexcept;
 
+        // --- 스레드 --- //
         HRESULT StartRenderThread(HWND window);
         void StopRenderThread() noexcept;
 
@@ -159,19 +223,22 @@ namespace D3D11ImageView
             HANDLE initializationCompleted,
             HRESULT& initializationResult) noexcept;
 
-
-        HRESULT CheckReady() const noexcept;
+        // --- 입력 · 팬 상태 --- //
         void StopPan() noexcept;
         void CancelInteraction() noexcept;
-        void RecordError(HRESULT result) noexcept;
+        void UpdatePan(POINT current);
+
+        // --- 렌더 요청 --- //
         HRESULT QueueRender() noexcept;
+
+        // --- 윈도우 수명 · 메시지 진입점 --- //
         void CleanupWindow() noexcept;
         HRESULT ReleaseClass() noexcept;
         static bool ValidBounds(const RECT& bounds, bool allowEmpty) noexcept;
-        void UpdatePan(POINT current);
         LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
         static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) noexcept;
 
+        // --- 윈도우 메시지별 처리 --- //
         // 메시지별 처리는 WMHandler.cpp에 모은다.
         LRESULT OnPaint();
         LRESULT OnSize();
@@ -188,5 +255,52 @@ namespace D3D11ImageView
         LRESULT OnKeyDown(WPARAM wParam, LPARAM lParam);
         LRESULT OnEraseBkgnd();
         LRESULT OnDestroy();
+    private:
+        // --- 렌더 엔진 --- //
+        Engine m_engine;
+
+        // --- 윈도우 · UI 호출 상태 --- //
+        HWND m_window = nullptr;
+        HMODULE m_module = nullptr;
+        ATOM m_classAtom = 0;
+        wchar_t m_className[96]{};
+        DWORD m_threadId = GetCurrentThreadId();
+        HRESULT m_lastResult = S_OK;
+        bool m_ready = false; // 창과 렌더 스레드 초기화가 끝나 사용 가능한가
+        bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
+
+        // --- 입력 · 애니메이션 설정 --- //
+        bool m_panning = false;
+        POINT m_lastMousePosition{};
+        PanVelocity m_panVelocity;
+        // 창 재생성 시에도 유지할 설정이다.
+        bool m_zoomAnimationEnabled = true;
+        bool m_panInertiaEnabled = true;
+
+        // --- 명령 큐 · 공유 접수 상태의 잠금 --- //
+        // 큐와 슬롯 접수·반환 기록을 짧게 보호한다.
+        std::mutex m_commandMutex;
+        std::vector<RenderCommand> m_renderCommands;
+
+        // --- 공유 풀 · 슬롯 접수 상태 --- //
+        // 0이면 미접수, 그 외에는 아직 반환하지 않은 프레임 순번이다.
+        std::vector<std::uint64_t> m_slotPendingSequences;
+        // 거절된 제출은 반영하지 않는다. m_commandMutex로 보호한다.
+        std::uint64_t m_lastSubmittedSequence = 0;
+        // UI 전용. 같은 객체에서는 발급 번호를 재사용하지 않는다.
+        std::uint64_t m_lastPoolGeneration = 0;
+        // UI가 변경한다. 실행 중 변경과 렌더 스레드의 읽기는 m_commandMutex로 보호한다.
+        std::uint64_t m_activePoolGeneration = 0;
+
+        // --- 공유 풀 콜백 (UI 전용) --- //
+        // 제출 명령에 복사한다. userData의 수명은 사용자가 소유한다.
+        FrameReturnedCallback m_frameReturnedCallback = nullptr;
+        void* m_frameReturnedUserData = nullptr;
+
+        // --- 스레드 · 작업 알림 · 비동기 오류 --- //
+        std::atomic<HRESULT> m_asyncResult{ S_OK };
+        HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
+        // 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.
+        std::jthread m_renderThread;
     };
 }

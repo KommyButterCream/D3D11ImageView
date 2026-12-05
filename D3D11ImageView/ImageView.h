@@ -1,12 +1,16 @@
-#pragma once
+﻿#pragma once
 
-#include <d3d11.h> // for ID3D11Texture2D
-
+// --- 프로젝트 헤더 --- //
 #include "Camera.h"
 #include "Export.h"
 #include "Layer.h"
+#include "TexturePoolTypes.h"
 
-#include <cstdint> // for std::uint8_t
+// --- Windows · Direct3D --- //
+#include <d3d11.h> // for ID3D11Texture2D
+
+// --- 표준 라이브러리 --- //
+#include <cstdint> // for std::uint8_t, std::uint64_t
 #include <memory>  // for std::unique_ptr
 #include <span>    // for std::span
 
@@ -18,6 +22,7 @@ namespace D3D11ImageView
     class ImageView
     {
     public:
+        // --- 생성 · 소멸 --- //
         D3D11IMAGEVIEW_API ImageView();
         D3D11IMAGEVIEW_API ~ImageView() noexcept;
 
@@ -26,6 +31,7 @@ namespace D3D11ImageView
         ImageView(ImageView&&) = delete;
         ImageView& operator=(ImageView&&) = delete;
 
+        // --- 윈도우 · 상태 조회 --- //
         // bounds는 부모 클라이언트 좌표다. 렌더 스레드의 초기화 결과까지 기다린다.
         // 부모 파괴 시에도 렌더 스레드 종료와 GPU 자원 정리를 완료한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Create(HWND parent, const RECT& bounds);
@@ -35,6 +41,7 @@ namespace D3D11ImageView
         // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
 
+        // --- 단일 이미지 입력 --- //
         // 같은 장치에서 생성한, 내용을 변경하지 않는 텍스처를 접수한다.
         // 반환 전에 COM 참조를 확보한다. S_OK는 GPU 복사 완료가 아닌 명령 접수다.
         D3D11IMAGEVIEW_API HRESULT SetImageTexture(ID3D11Texture2D* texture);
@@ -48,9 +55,29 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
+
+        // --- 공유 텍스처 풀 --- //
+        // 등록 완료까지 기다린다. 성공 시 0이 아닌 세대 번호를 반환한다.
+        // 슬롯 정보와 핸들은 호출 중에만 빌리며 DLL이 필요한 자원을 확보한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT RegisterTexturePool(
+            std::span<const TexturePoolSlot> slots,
+            FrameReturnedCallback onFrameReturned,
+            void* userData,
+            std::uint64_t& poolGeneration);
+
+        // S_OK이면 반환 콜백을 정확히 한 번 호출한다. 실패 시 콜백은 없다.
+        // 콜백은 렌더 스레드에서 호출되며 함수 반환보다 먼저 실행될 수 있다.
+        // 연속된 동일 풀 프레임은 최신 것만 복사하고 이전 것은 Dropped로 반환한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SubmitTextureFrame(const SharedFrameId& frame);
+
+        // 성공 반환 시 해당 풀의 프레임 정리와 모든 반환 콜백이 완료된다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
+
+        // --- 레이어 · 표시 --- //
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
+        // --- 카메라 · 애니메이션 --- //
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;
         D3D11IMAGEVIEW_API HRESULT ActualSize() noexcept;
         D3D11IMAGEVIEW_API HRESULT ZoomAt(Point2D viewPoint, double factor) noexcept;
@@ -58,11 +85,13 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT SetZoomAnimationEnabled(bool enabled) noexcept;
         D3D11IMAGEVIEW_API HRESULT SetPanInertiaEnabled(bool enabled) noexcept;
 
-        // 외부 공유 데이터를 자체 동기화로 갱신한 뒤 요청한다. 레이어는 Engine이 소유한다.
+        // --- 렌더 요청 --- //
+        // 외부 공유 데이터를 자체 동기화로 갱신한 뒤 요청한다. 접수된 레이어는 DLL이 소유한다.
         // 등록한 레이어/COM 자원에 UI에서 직접 접근하지 않는다. 오류 상태를 초기화하지 않는다.
         D3D11IMAGEVIEW_API HRESULT RequestRender() noexcept;
 
     private:
+        // --- 구현 객체 소유 --- //
         std::unique_ptr<ImageView_Impl> m_impl;
     };
 }

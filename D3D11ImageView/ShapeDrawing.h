@@ -24,9 +24,9 @@ namespace D3D11ImageView
 
     namespace ShapeDrawing
     {
-        // Engine의 BeginDraw/EndDraw 구간에서 호출한다. 입력과 브러시는 보관하지 않는다.
+        // DLL이 관리하는 BeginDraw/EndDraw 구간에서 호출한다. 입력과 브러시는 보관하지 않는다.
         // 도형 좌표는 선택한 좌표계, 선 두께는 화면 기준이다.
-        // 경로 생성 실패는 HRESULT로, 실제 그리기 실패는 Engine의 EndDraw로 전달된다.
+        // 경로 생성 실패는 HRESULT로, 실제 그리기 실패는 DLL의 EndDraw로 전달된다.
         D3D11IMAGEVIEW_API void DrawEllipse(const FrameContext& frameContext,
             const Core::ShapeType::Ellipse2d& shape, CoordinateSpace coordinateSpace,
             ID2D1Brush& brush, float strokeWidth);

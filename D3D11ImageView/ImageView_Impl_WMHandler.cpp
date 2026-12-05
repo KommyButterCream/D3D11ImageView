@@ -7,6 +7,94 @@
 
 namespace D3D11ImageView
 {
+
+    // --- 입력 · 팬 상태 --- //
+	void ImageView_Impl::StopPan() noexcept
+	{
+		m_panning = false;
+
+		m_panVelocity.Reset();
+
+		if (m_window && GetCapture() == m_window)
+		{
+			ReleaseCapture();
+		}
+	}
+
+	void ImageView_Impl::CancelInteraction() noexcept
+	{
+		StopPan();
+
+		if (FAILED(CheckReady()))
+		{
+			return;
+		}
+
+		RenderCommand command{};
+		command.type = RenderCommand::Type::StopAnimation;
+
+		const HRESULT result = PostRenderCommand(std::move(command));
+		if (FAILED(result))
+		{
+			m_lastResult = result;
+		}
+	}
+
+	void ImageView_Impl::UpdatePan(POINT current)
+	{
+		if (!m_panning)
+		{
+			return;
+		}
+
+		const Point2D delta{ static_cast<double>(current.x) - m_lastMousePosition.x,
+							static_cast<double>(current.y) - m_lastMousePosition.y };
+
+		m_lastMousePosition = current;
+
+		m_panVelocity.AddSample(
+			{
+				static_cast<double>(current.x),
+				static_cast<double>(current.y)
+			});
+
+		if (delta.m_x == 0.0 && delta.m_y == 0.0)
+		{
+			return;
+		}
+
+		const HRESULT result = PanBy(delta);
+		if (FAILED(result))
+		{
+			m_lastResult = result;
+			StopPan();
+		}
+	}
+
+    // --- 윈도우 수명 · 메시지 진입점 --- //
+	LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
+	{
+		switch (message)
+		{
+		case WM_PAINT: return OnPaint();
+		case WM_SIZE: return OnSize();
+		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
+		case WM_LBUTTONDOWN: return OnLButtonDown();
+		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
+		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
+		case WM_RBUTTONUP: return OnRButtonUp(lParam);
+		case WM_CAPTURECHANGED: return OnCaptureChanged();
+		case WM_CANCELMODE: return OnCancelMode(wParam, lParam);
+		case WM_KILLFOCUS: return OnKillFocus(wParam, lParam);
+		case WM_SHOWWINDOW: return OnShowWindow(wParam, lParam);
+		case WM_MOUSEWHEEL: return OnMouseWheel(wParam, lParam);
+		case WM_KEYDOWN: return OnKeyDown(wParam, lParam);
+		case WM_ERASEBKGND: return OnEraseBkgnd();
+		case WM_DESTROY: return OnDestroy();
+		default: return DefWindowProcW(m_window, message, wParam, lParam);
+		}
+	}
+
 	LRESULT CALLBACK ImageView_Impl::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) noexcept
 	{
 		auto* self = reinterpret_cast<ImageView_Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -57,46 +145,7 @@ namespace D3D11ImageView
 		return 0;
 	}
 
-	LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
-	{
-		switch (message)
-		{
-		case WM_PAINT: return OnPaint();
-		case WM_SIZE: return OnSize();
-		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
-		case WM_LBUTTONDOWN: return OnLButtonDown();
-		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
-		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
-		case WM_RBUTTONUP: return OnRButtonUp(lParam);
-		case WM_CAPTURECHANGED: return OnCaptureChanged();
-		case WM_CANCELMODE: return OnCancelMode(wParam, lParam);
-		case WM_KILLFOCUS: return OnKillFocus(wParam, lParam);
-		case WM_SHOWWINDOW: return OnShowWindow(wParam, lParam);
-		case WM_MOUSEWHEEL: return OnMouseWheel(wParam, lParam);
-		case WM_KEYDOWN: return OnKeyDown(wParam, lParam);
-		case WM_ERASEBKGND: return OnEraseBkgnd();
-		case WM_DESTROY: return OnDestroy();
-		default: return DefWindowProcW(m_window, message, wParam, lParam);
-		}
-	}
-
-	LRESULT ImageView_Impl::OnWindowPosChanged(WPARAM wParam, LPARAM lParam)
-	{
-		// 기본 처리가 발생시키는 WM_SIZE 등의 처리를 유지한다.
-		const LRESULT result = DefWindowProcW(m_window, WM_WINDOWPOSCHANGED, wParam, lParam);
-
-		if (SUCCEEDED(CheckReady()))
-		{
-			const HRESULT renderResult = RequestRender();
-			if (FAILED(renderResult))
-			{
-				m_lastResult = renderResult;
-			}
-		}
-
-		return result;
-	}
-
+    // --- 윈도우 메시지별 처리 --- //
 	LRESULT ImageView_Impl::OnPaint()
 	{
 		PAINTSTRUCT paint{};
@@ -147,6 +196,23 @@ namespace D3D11ImageView
 		}
 
 		return 0;
+	}
+
+	LRESULT ImageView_Impl::OnWindowPosChanged(WPARAM wParam, LPARAM lParam)
+	{
+		// 기본 처리가 발생시키는 WM_SIZE 등의 처리를 유지한다.
+		const LRESULT result = DefWindowProcW(m_window, WM_WINDOWPOSCHANGED, wParam, lParam);
+
+		if (SUCCEEDED(CheckReady()))
+		{
+			const HRESULT renderResult = RequestRender();
+			if (FAILED(renderResult))
+			{
+				m_lastResult = renderResult;
+			}
+		}
+
+		return result;
 	}
 
 	LRESULT ImageView_Impl::OnLButtonDown()
@@ -387,65 +453,4 @@ namespace D3D11ImageView
 		return 0;
 	}
 
-	void ImageView_Impl::StopPan() noexcept
-	{
-		m_panning = false;
-
-		m_panVelocity.Reset();
-
-		if (m_window && GetCapture() == m_window)
-		{
-			ReleaseCapture();
-		}
-	}
-
-	void ImageView_Impl::CancelInteraction() noexcept
-	{
-		StopPan();
-
-		if (FAILED(CheckReady()))
-		{
-			return;
-		}
-
-		RenderCommand command{};
-		command.type = RenderCommand::Type::StopAnimation;
-
-		const HRESULT result = PostRenderCommand(std::move(command));
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
-	}
-
-	void ImageView_Impl::UpdatePan(POINT current)
-	{
-		if (!m_panning)
-		{
-			return;
-		}
-
-		const Point2D delta{ static_cast<double>(current.x) - m_lastMousePosition.x,
-							static_cast<double>(current.y) - m_lastMousePosition.y };
-
-		m_lastMousePosition = current;
-
-		m_panVelocity.AddSample(
-			{
-				static_cast<double>(current.x), 
-				static_cast<double>(current.y) 
-			});
-
-		if (delta.m_x == 0.0 && delta.m_y == 0.0)
-		{
-			return;
-		}
-
-		const HRESULT result = PanBy(delta);
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-			StopPan();
-		}
-	}
 }

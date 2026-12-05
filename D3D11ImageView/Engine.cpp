@@ -7,7 +7,7 @@
 #include <new>       // for std::bad_alloc
 #include <vector>    // for std::vector
 #include <utility>   // for std::move
-#include <cstdint>   // for std::uint8_t
+#include <cstdint>   // for std::uint8_t, std::uint64_t
 #include <span>      // for std::span
 #include <algorithm> // for std::min
 #include <cmath>     // for std::isfinite, std::lerp, std::hypot, std::exp, std::expm1, std::log
@@ -770,14 +770,78 @@ namespace D3D11ImageView
             return result;
         }
 
-        StopAnimation();
-
-        m_camera.SetImageSize(m_imageLayer->GetImageWidth(), m_imageLayer->GetImageHeight());
-
-        m_fitToView = true;
-        m_camera.Fit();
+        UpdateCameraForImage(true);
 
         return S_OK;
+    }
+
+    HRESULT Engine::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots) noexcept
+    {
+        if (m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_imageLayer->RegisterTexturePool(poolGeneration, slots);
+    }
+
+    FrameReturnInfo Engine::CopyTextureFrame(const SharedFrameId& frame) noexcept
+    {
+        if (!m_context || m_imageLayer == nullptr)
+        {
+            FrameReturnInfo info{};
+            info.m_frame = frame;
+            info.m_reason = FrameReturnReason::Failed;
+            info.m_result = E_UNEXPECTED;
+
+            return info;
+        }
+
+        const bool hadImage = m_imageLayer->HasImage();
+        const UINT previousWidth = m_imageLayer->GetImageWidth();
+        const UINT previousHeight = m_imageLayer->GetImageHeight();
+
+        const FrameReturnInfo info = m_imageLayer->CopyTextureFrame(*m_context.Get(), frame);
+
+        if (info.m_reason != FrameReturnReason::Copied || FAILED(info.m_result))
+        {
+            return info;
+        }
+
+        const UINT width = m_imageLayer->GetImageWidth();
+        const UINT height = m_imageLayer->GetImageHeight();
+
+        // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
+        UpdateCameraForImage(!hadImage || width != previousWidth || height != previousHeight);
+
+        return info;
+    }
+
+    FrameReturnInfo Engine::DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept
+    {
+        if (m_imageLayer == nullptr)
+        {
+            return {frame, FrameReturnReason::Failed, E_UNEXPECTED};
+        }
+
+        return m_imageLayer->DiscardTextureFrame(frame, reason);
+    }
+
+    HRESULT Engine::UnregisterTexturePool(std::uint64_t poolGeneration) noexcept
+    {
+        if (m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const HRESULT result = m_imageLayer->UnregisterTexturePool(poolGeneration);
+        if (SUCCEEDED(result) && m_context)
+        {
+            // 공유 리소스의 지연 파괴를 진행한다. GPU 완료 대기는 아니다.
+            m_context->Flush();
+        }
+
+        return result;
     }
 
     HRESULT Engine::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
@@ -806,16 +870,7 @@ namespace D3D11ImageView
         const UINT height = m_imageLayer->GetImageHeight();
 
         // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
-        if (!hadImage ||
-            width != previousWidth ||
-            height != previousHeight)
-        {
-            StopAnimation();
-            m_camera.SetImageSize(width, height);
-
-            m_fitToView = true;
-            m_camera.Fit();
-        }
+        UpdateCameraForImage(!hadImage || width != previousWidth || height != previousHeight);
 
         return S_OK;
     }
@@ -1042,6 +1097,20 @@ namespace D3D11ImageView
         return m_imageLayer != nullptr && m_imageLayer->HasImage();
     }
 
+    void Engine::UpdateCameraForImage(bool fitToView) noexcept
+    {
+        // 이미지 갱신 성공 후 호출한다. false이면 카메라와 애니메이션을 유지한다.
+        if (!fitToView)
+        {
+            return;
+        }
+
+        StopAnimation();
+        m_camera.SetImageSize(m_imageLayer->GetImageWidth(), m_imageLayer->GetImageHeight());
+        m_fitToView = true;
+        m_camera.Fit();
+    }
+
     HRESULT Engine::UploadImage(
         UINT width,
         UINT height,
@@ -1077,12 +1146,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        StopAnimation();
-
-        m_camera.SetImageSize(width, height);
-
-        m_fitToView = true;
-        m_camera.Fit();
+        UpdateCameraForImage(true);
 
         return S_OK;
     }
