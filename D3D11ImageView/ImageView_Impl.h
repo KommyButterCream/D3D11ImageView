@@ -1,9 +1,13 @@
 ﻿#pragma once
 
+#include <d3d11.h>    // for ID3D11Texture2D
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
 #include "Camera.h"
 #include "Layer.h"
 #include "Engine.h"
 #include "PanVelocity.h"
+#include "UniqueHandle.h"
 
 #include <atomic>  // for std::atomic
 #include <cstdint> // for std::uint8_t
@@ -33,9 +37,13 @@ namespace D3D11ImageView
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+
+        HRESULT SetImageTexture(ID3D11Texture2D* texture);
+        HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
         HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT ClearImage() noexcept;
+
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
         HRESULT FitImage() noexcept;
@@ -65,6 +73,8 @@ namespace D3D11ImageView
                 SetPanInertiaEnabled,
                 SetImageBGRA8,
                 SetImageGray8,
+                SetImageTexture,
+                SetImageSharedTexture,
                 ClearImage,
                 SetImageVisible,
                 ToggleImageVisible,
@@ -85,6 +95,16 @@ namespace D3D11ImageView
 
             // 호출자의 원본 메모리와 독립적으로 이미지 데이터를 보관한다.
             std::vector<std::uint8_t> pixels;
+
+            // 비동기 명령이 원본 텍스처의 COM 참조를 유지한다. 픽셀 복사는 아니다.
+            Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+
+            // 호출자의 NT 핸들을 복제한 뒤 명령이 소유한다.
+            UniqueHandle sharedHandle;
+
+            // 공유 텍스처에 접근할 차례와 다음 사용자에게 넘길 차례다.
+            UINT64 acquireKey = 0;
+            UINT64 releaseKey = 0;
 
             // 처리 전까지 명령이 레이어를 소유한다.
             std::unique_ptr<Layer> layer;

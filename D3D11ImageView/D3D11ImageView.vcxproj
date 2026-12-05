@@ -177,6 +177,7 @@
     <ClInclude Include="OverlayLayer.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
+    <ClInclude Include="UniqueHandle.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

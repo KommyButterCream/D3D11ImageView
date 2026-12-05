@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "Layer.h"
 
 #include <cstdint> // for std::uint8_t, std::uint32_t
 #include <span>    // for std::span
 
-#include <d3d11.h> // for ID3D11Device, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 namespace D3D11ImageView
@@ -19,6 +19,10 @@ namespace D3D11ImageView
         HRESULT Initialize(ID3D11Device& device) override;
         HRESULT Render(const FrameContext& frameContext) override;
         void Shutdown() noexcept override;
+
+        HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
+
+        HRESULT SetImageSharedTexture(ID3D11DeviceContext& context, HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
         HRESULT SetImageBGRA8(
             std::uint32_t width,
@@ -50,6 +54,10 @@ namespace D3D11ImageView
         }
 
     private:
+        HRESULT OpenSharedTexture(HANDLE sharedHandle, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture);
+
+        HRESULT CopyImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture) noexcept;
+
         HRESULT UploadImage(
             std::uint32_t width,
             std::uint32_t height,

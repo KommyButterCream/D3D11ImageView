@@ -1,8 +1,10 @@
-#include "ImageLayer.h"
+﻿#include "ImageLayer.h"
 
 #include "ImageShaderSource.h"
 
 #include <d3dcompiler.h> // for D3DCompile, ID3DBlob, D3DCOMPILE_* 플래그
+#include <d3d11_1.h> // for ID3D11Device1
+#include <dxgi.h> // for IDXGIKeyedMutex
 
 #include <cstdio>  // for std::fprintf, std::fwrite, stderr
 #include <utility> // for std::move
@@ -418,6 +420,88 @@ namespace D3D11ImageView
         m_device.Reset();
     }
 
+    HRESULT ImageLayer::SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture)
+    {
+        if (!m_device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (!texture)
+        {
+            return E_INVALIDARG;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        texture->GetDesc(&description);
+
+        // 일반 입력은 내용을 변경하지 않는 비공유 텍스처만 받는다.
+        if ((description.Usage != D3D11_USAGE_DEFAULT &&
+            description.Usage != D3D11_USAGE_IMMUTABLE) ||
+            description.CPUAccessFlags != 0 ||
+            description.MiscFlags != 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        return CopyImageTexture(context, texture);
+    }
+
+    HRESULT ImageLayer::SetImageSharedTexture(
+        ID3D11DeviceContext& context,
+        HANDLE sharedHandle,
+        UINT64 acquireKey,
+        UINT64 releaseKey)
+    {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+
+        HRESULT result = OpenSharedTexture(sharedHandle, texture);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<IDXGIKeyedMutex> keyedMutex;
+        result = texture.As(&keyedMutex);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        constexpr DWORD AcquireTimeoutMilliseconds = 100;
+
+        result = keyedMutex->AcquireSync(acquireKey, AcquireTimeoutMilliseconds);
+
+        if (result == static_cast<HRESULT>(WAIT_TIMEOUT))
+        {
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
+
+        if (result == static_cast<HRESULT>(WAIT_ABANDONED))
+        {
+            return HRESULT_FROM_WIN32(ERROR_ABANDONED_WAIT_0);
+        }
+
+        if (result != S_OK)
+        {
+            return FAILED(result) ? result : E_FAIL;
+        }
+
+        // 획득 후에는 복사 결과와 관계없이 접근 권한을 반환한다.
+        const HRESULT copyResult = CopyImageTexture(context, texture.Get());
+        const HRESULT releaseResult = keyedMutex->ReleaseSync(releaseKey);
+
+        // 반환 실패는 생산자의 다음 접근에도 영향을 주므로 우선 보고한다.
+        if (releaseResult != S_OK)
+        {
+            return FAILED(releaseResult) ? releaseResult : E_FAIL;
+        }
+
+        return copyResult;
+    }
+
     HRESULT ImageLayer::SetImageBGRA8(
         std::uint32_t width,
         std::uint32_t height,
@@ -453,6 +537,168 @@ namespace D3D11ImageView
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
         m_imageWidth = 0;
         m_imageHeight = 0;
+    }
+
+    HRESULT ImageLayer::OpenSharedTexture(HANDLE sharedHandle, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture)
+    {
+        if (!m_device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (sharedHandle == nullptr || sharedHandle == INVALID_HANDLE_VALUE)
+        {
+            return E_INVALIDARG;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Device1> device1;
+
+        HRESULT result = m_device.As(&device1);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> openedTexture;
+
+        result = device1->OpenSharedResource1(sharedHandle, IID_PPV_ARGS(openedTexture.GetAddressOf()));
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        openedTexture->GetDesc(&description);
+
+        if (description.Width == 0 ||
+            description.Height == 0 ||
+            description.MipLevels != 1 ||
+            description.ArraySize != 1 ||
+            description.SampleDesc.Count != 1 ||
+            description.SampleDesc.Quality != 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (description.Format != DXGI_FORMAT_B8G8R8A8_UNORM &&
+            description.Format != DXGI_FORMAT_R8_UNORM)
+        {
+            return E_INVALIDARG;
+        }
+
+        constexpr UINT requiredFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+
+        // NT 핸들과 keyed mutex를 사용하는 일반 공유 텍스처만 받는다.
+        if (description.Usage != D3D11_USAGE_DEFAULT ||
+            description.CPUAccessFlags != 0 ||
+            description.MiscFlags != requiredFlags)
+        {
+            return E_INVALIDARG;
+        }
+
+        texture = std::move(openedTexture);
+
+        return S_OK;
+    }
+
+    HRESULT ImageLayer::CopyImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture) noexcept
+    {
+        if (!m_device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (!texture)
+        {
+            return E_INVALIDARG;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Device> sourceDevice;
+        texture->GetDevice(sourceDevice.GetAddressOf());
+
+        Microsoft::WRL::ComPtr<ID3D11Device> contextDevice;
+        context.GetDevice(contextDevice.GetAddressOf());
+
+        // 원본, 복사 대상, context가 같은 D3D11 장치를 사용해야 한다.
+        if (sourceDevice.Get() != m_device.Get() ||
+            contextDevice.Get() != m_device.Get() ||
+            context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        {
+            return E_INVALIDARG;
+        }
+
+        D3D11_TEXTURE2D_DESC sourceDescription{};
+        texture->GetDesc(&sourceDescription);
+
+        if (sourceDescription.Width == 0 ||
+            sourceDescription.Height == 0 ||
+            sourceDescription.MipLevels != 1 ||
+            sourceDescription.ArraySize != 1 ||
+            sourceDescription.SampleDesc.Count != 1 ||
+            sourceDescription.SampleDesc.Quality != 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (sourceDescription.Format != DXGI_FORMAT_B8G8R8A8_UNORM &&
+            sourceDescription.Format != DXGI_FORMAT_R8_UNORM)
+        {
+            return E_INVALIDARG;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        description.Width = sourceDescription.Width;
+        description.Height = sourceDescription.Height;
+        description.MipLevels = 1;
+        description.ArraySize = 1;
+        description.Format = sourceDescription.Format;
+        description.SampleDesc.Count = 1;
+        description.Usage = D3D11_USAGE_DEFAULT;
+        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> copiedTexture;
+
+        HRESULT result = m_device->CreateTexture2D(
+            &description,
+            nullptr,
+            copiedTexture.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
+
+        result = m_device->CreateShaderResourceView(
+            copiedTexture.Get(),
+            nullptr,
+            imageView.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 복사와 이후 그리기는 같은 immediate context의 순서로 실행한다.
+        context.CopyResource(copiedTexture.Get(), texture);
+
+        // 현재 확인 가능한 장치 오류만 검사하며 GPU 완료를 기다리지는 않는다.
+        result = m_device->GetDeviceRemovedReason();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        m_imageView = std::move(imageView);
+        m_imageFormat = description.Format;
+        m_imageWidth = description.Width;
+        m_imageHeight = description.Height;
+
+        return S_OK;
     }
 
     HRESULT ImageLayer::UploadImage(
@@ -549,4 +795,5 @@ namespace D3D11ImageView
 
         return S_OK;
     }
+
 }

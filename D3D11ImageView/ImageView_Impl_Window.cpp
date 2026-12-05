@@ -167,13 +167,20 @@ namespace D3D11ImageView
         return m_window;
     }
 
-    bool ImageView_Impl::ValidBounds(const RECT& bounds, bool allowEmpty) noexcept
+    void ImageView_Impl::CleanupWindow() noexcept
     {
-        const auto width = static_cast<long long>(bounds.right) - bounds.left;
-        const auto height = static_cast<long long>(bounds.bottom) - bounds.top;
-        const int minimum = allowEmpty ? 0 : 1;
+        m_ready = false;
 
-        return width >= minimum && height >= minimum && width <= INT_MAX && height <= INT_MAX;
+        StopPan();
+        StopRenderThread();
+
+        const HRESULT asyncResult = m_asyncResult.load();
+        if (FAILED(asyncResult) && asyncResult != E_ABORT)
+        {
+            m_lastResult = asyncResult;
+        }
+
+        m_asyncResult.store(S_OK);
     }
 
     HRESULT ImageView_Impl::ReleaseClass() noexcept
@@ -191,19 +198,13 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    void ImageView_Impl::CleanupWindow() noexcept
+    bool ImageView_Impl::ValidBounds(const RECT& bounds, bool allowEmpty) noexcept
     {
-        m_ready = false;
+        const auto width = static_cast<long long>(bounds.right) - bounds.left;
+        const auto height = static_cast<long long>(bounds.bottom) - bounds.top;
+        const int minimum = allowEmpty ? 0 : 1;
 
-        StopPan();
-        StopRenderThread();
-
-        const HRESULT asyncResult = m_asyncResult.load();
-        if (FAILED(asyncResult) && asyncResult != E_ABORT)
-        {
-            m_lastResult = asyncResult;
-        }
-
-        m_asyncResult.store(S_OK);
+        return width >= minimum && height >= minimum && width <= INT_MAX && height <= INT_MAX;
     }
+
 }

@@ -187,6 +187,17 @@ namespace D3D11ImageView
                         command.pixels);
                     break;
 
+                case RenderCommand::Type::SetImageSharedTexture:
+                    result = m_engine.SetImageSharedTexture(
+                        command.sharedHandle.get(),
+                        command.acquireKey,
+                        command.releaseKey);
+                    break;
+
+                case RenderCommand::Type::SetImageTexture:
+                    result = m_engine.SetImageTexture(command.texture.Get());
+                    break;
+
                 case RenderCommand::Type::ClearImage:
                     m_engine.ClearImage();
                     break;
@@ -588,6 +599,14 @@ namespace D3D11ImageView
         m_engine.Shutdown();
     }
 
+    void ImageView_Impl::RecordError(HRESULT result) noexcept
+    {
+        CancelInteraction();
+
+        // 취소 명령의 결과보다 원래 발생한 오류를 보존한다.
+        m_lastResult = result;
+    }
+
     HRESULT ImageView_Impl::QueueRender() noexcept
     {
         const HRESULT readyResult = CheckReady();
@@ -615,11 +634,4 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    void ImageView_Impl::RecordError(HRESULT result) noexcept
-    {
-        CancelInteraction();
-
-        // 취소 명령의 결과보다 원래 발생한 오류를 보존한다.
-        m_lastResult = result;
-    }
 }

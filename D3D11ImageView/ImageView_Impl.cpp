@@ -10,102 +10,73 @@
 
 namespace D3D11ImageView
 {
-    HRESULT ImageView_Impl::CheckThread() const noexcept
+    HRESULT ImageView_Impl::GetLastResult() const noexcept
     {
-        return GetCurrentThreadId() == m_threadId ? S_OK : RPC_E_WRONG_THREAD;
+        const HRESULT asyncResult = m_asyncResult.load();
+
+        return FAILED(asyncResult) ? asyncResult : m_lastResult;
     }
 
-    HRESULT ImageView_Impl::CheckReady() const noexcept
-    {
-        const HRESULT result = CheckThread();
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        return m_ready && !m_lifecycleBusy
-            ? S_OK
-            : E_UNEXPECTED;
-    }
-
-    HRESULT ImageView_Impl::RequestRender() noexcept
-    {
-        return QueueRender();
-    }
-
-    HRESULT ImageView_Impl::PostImageCommand(
-        RenderCommand::Type type,
-        UINT width,
-        UINT height,
-        UINT stride,
-        std::span<const std::uint8_t> pixels) noexcept
+    HRESULT ImageView_Impl::SetImageTexture(ID3D11Texture2D* texture)
     {
         const HRESULT readyResult = CheckReady();
+
         if (FAILED(readyResult))
         {
             return readyResult;
         }
 
-        UINT bytesPerPixel = 0;
-
-        switch (type)
-        {
-        case RenderCommand::Type::SetImageBGRA8:
-            bytesPerPixel = 4;
-            break;
-
-        case RenderCommand::Type::SetImageGray8:
-            bytesPerPixel = 1;
-            break;
-
-        default:
-            return E_INVALIDARG;
-        }
-
-        if (width == 0 || height == 0 ||
-            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
-            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        if (!texture)
         {
             return E_INVALIDARG;
         }
 
-        const std::size_t rowBytes = static_cast<std::size_t>(width) * bytesPerPixel;
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SetImageTexture;
+        command.texture = texture; // ComPtr가 AddRef하여 DLL의 참조 확보
 
-        if (stride < rowBytes || pixels.size() < rowBytes)
+        return PostRenderCommand(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (sharedHandle == nullptr || sharedHandle == INVALID_HANDLE_VALUE)
         {
             return E_INVALIDARG;
         }
 
-        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 전에 버퍼 범위를 검사한다.
-        if ((height - 1) > (pixels.size() - rowBytes) / stride)
+        const HANDLE process = GetCurrentProcess();
+        HANDLE duplicatedHandle = nullptr;
+
+        // 호출자의 핸들은 유지하고 DLL이 소유할 별도 핸들을 만든다.
+        if (!DuplicateHandle(
+            process,             // 원본 핸들이 유효한 프로세스
+            sharedHandle,        // 호출자가 소유한 원본 핸들
+            process,             // 복제 핸들을 사용할 프로세스
+            &duplicatedHandle,   // 복제 결과
+            0,                   // SAME_ACCESS 사용 시 무시됨
+            FALSE,               // 자식 프로세스에 상속하지 않음
+            DUPLICATE_SAME_ACCESS))
         {
-            return E_INVALIDARG;
+            return HRESULT_FROM_WIN32(GetLastError());
         }
 
-        const std::size_t requiredBytes = static_cast<std::size_t>(stride) * (height - 1) + rowBytes;
+        UniqueHandle ownedHandle(duplicatedHandle);
 
-        try
-        {
-            RenderCommand command{};
-            command.type = type;
-            command.width = width;
-            command.height = height;
-            command.stride = stride;
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SetImageSharedTexture;
+        command.sharedHandle = std::move(ownedHandle);
+        command.acquireKey = acquireKey;
+        command.releaseKey = releaseKey;
 
-            const auto source = pixels.first(requiredBytes);
-            command.pixels.assign(source.begin(), source.end());
-
-            return PostRenderCommand(std::move(command));
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
+        return PostRenderCommand(std::move(command));
     }
 
     HRESULT ImageView_Impl::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
@@ -128,6 +99,14 @@ namespace D3D11ImageView
             pixels);
     }
 
+    HRESULT ImageView_Impl::ClearImage() noexcept
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::ClearImage;
+
+        return PostRenderCommand(std::move(command));
+    }
+
     HRESULT ImageView_Impl::AddLayer(std::unique_ptr<Layer> layer)
     {
         const HRESULT ready = CheckReady();
@@ -145,14 +124,6 @@ namespace D3D11ImageView
         RenderCommand command{};
         command.type = RenderCommand::Type::AddLayer;
         command.layer = std::move(layer);
-
-        return PostRenderCommand(std::move(command));
-    }
-
-    HRESULT ImageView_Impl::ClearImage() noexcept
-    {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::ClearImage;
 
         return PostRenderCommand(std::move(command));
     }
@@ -291,11 +262,102 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageView_Impl::GetLastResult() const noexcept
+    HRESULT ImageView_Impl::RequestRender() noexcept
     {
-        const HRESULT asyncResult = m_asyncResult.load();
+        return QueueRender();
+    }
 
-        return FAILED(asyncResult) ? asyncResult : m_lastResult;
+    HRESULT ImageView_Impl::CheckThread() const noexcept
+    {
+        return GetCurrentThreadId() == m_threadId ? S_OK : RPC_E_WRONG_THREAD;
+    }
+
+    HRESULT ImageView_Impl::PostImageCommand(
+        RenderCommand::Type type,
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels) noexcept
+    {
+        const HRESULT readyResult = CheckReady();
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        UINT bytesPerPixel = 0;
+
+        switch (type)
+        {
+        case RenderCommand::Type::SetImageBGRA8:
+            bytesPerPixel = 4;
+            break;
+
+        case RenderCommand::Type::SetImageGray8:
+            bytesPerPixel = 1;
+            break;
+
+        default:
+            return E_INVALIDARG;
+        }
+
+        if (width == 0 || height == 0 ||
+            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        {
+            return E_INVALIDARG;
+        }
+
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * bytesPerPixel;
+
+        if (stride < rowBytes || pixels.size() < rowBytes)
+        {
+            return E_INVALIDARG;
+        }
+
+        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 전에 버퍼 범위를 검사한다.
+        if ((height - 1) > (pixels.size() - rowBytes) / stride)
+        {
+            return E_INVALIDARG;
+        }
+
+        const std::size_t requiredBytes = static_cast<std::size_t>(stride) * (height - 1) + rowBytes;
+
+        try
+        {
+            RenderCommand command{};
+            command.type = type;
+            command.width = width;
+            command.height = height;
+            command.stride = stride;
+
+            const auto source = pixels.first(requiredBytes);
+            command.pixels.assign(source.begin(), source.end());
+
+            return PostRenderCommand(std::move(command));
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
+    HRESULT ImageView_Impl::CheckReady() const noexcept
+    {
+        const HRESULT result = CheckThread();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        return m_ready && !m_lifecycleBusy
+            ? S_OK
+            : E_UNEXPECTED;
     }
 
 }

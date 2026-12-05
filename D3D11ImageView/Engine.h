@@ -1,6 +1,6 @@
 #pragma once
 
-#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
 #include <dxgi1_3.h>    // for IDXGISwapChain2
 #include <d2d1_1.h> // for ID2D1Factory1, ID2D1Device, ID2D1DeviceContext, ID2D1Bitmap1
 #include <dwrite.h> // for IDWriteFactory
@@ -48,12 +48,13 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT TestPresent();
         D3D11IMAGEVIEW_API HRESULT Resize(UINT width, UINT height);
 
+        D3D11IMAGEVIEW_API HRESULT SetImageTexture(ID3D11Texture2D* texture);
+        D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
         D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(
             UINT width, 
             UINT height, 
             UINT stride, 
             std::span<const std::uint8_t> pixels);
-
         D3D11IMAGEVIEW_API HRESULT SetImageGray8(
             UINT width,
             UINT height,

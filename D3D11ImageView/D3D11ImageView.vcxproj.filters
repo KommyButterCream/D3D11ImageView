@@ -55,6 +55,9 @@
     <ClInclude Include="Export.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="UniqueHandle.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ImageView.cpp">
@@ -81,6 +84,8 @@
     <ClCompile Include="ImageView_Impl_Window.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
-    <ClCompile Include="ImageView_Impl_RenderThread.cpp"><Filter>소스 파일</Filter></ClCompile>
+    <ClCompile Include="ImageView_Impl_RenderThread.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

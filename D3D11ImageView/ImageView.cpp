@@ -1,4 +1,4 @@
-#include "ImageView.h"
+﻿#include "ImageView.h"
 #include "ImageView_Impl.h"
 
 #include <cstdint>   // for std::uint8_t
@@ -26,6 +26,11 @@ namespace D3D11ImageView
         return m_impl->Destroy();
     }
 
+    HRESULT ImageView::SetBounds(const RECT& bounds) noexcept
+    {
+        return m_impl->SetBounds(bounds);
+    }
+
     HWND ImageView::GetWindow() const noexcept
     {
         return m_impl->GetWindow();
@@ -36,14 +41,14 @@ namespace D3D11ImageView
         return m_impl->GetLastResult();
     }
 
-    HRESULT ImageView::SetBounds(const RECT& bounds) noexcept
+    HRESULT ImageView::SetImageTexture(ID3D11Texture2D* texture)
     {
-        return m_impl->SetBounds(bounds);
+        return m_impl->SetImageTexture(texture);
     }
 
-    HRESULT ImageView::RequestRender() noexcept
+    HRESULT ImageView::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
     {
-        return m_impl->RequestRender();
+        return m_impl->SetImageSharedTexture(sharedHandle, acquireKey, releaseKey);
     }
 
     HRESULT ImageView::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
@@ -56,14 +61,14 @@ namespace D3D11ImageView
         return m_impl->SetImageGray8(width, height, stride, pixels);
     }
 
-    HRESULT ImageView::AddLayer(std::unique_ptr<Layer> layer)
-    {
-        return m_impl->AddLayer(std::move(layer));
-    }
-
     HRESULT ImageView::ClearImage() noexcept
     {
         return m_impl->ClearImage();
+    }
+
+    HRESULT ImageView::AddLayer(std::unique_ptr<Layer> layer)
+    {
+        return m_impl->AddLayer(std::move(layer));
     }
 
     HRESULT ImageView::SetImageVisible(bool visible) noexcept
@@ -100,4 +105,10 @@ namespace D3D11ImageView
     {
         return m_impl->SetPanInertiaEnabled(enabled);
     }
+
+    HRESULT ImageView::RequestRender() noexcept
+    {
+        return m_impl->RequestRender();
+    }
+
 }

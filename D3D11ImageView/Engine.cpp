@@ -1,4 +1,4 @@
-#include "Engine.h"
+﻿#include "Engine.h"
 #include "ImageLayer.h"
 #include "FrameContext.h"
 #include "OverlayLayer.h"
@@ -342,51 +342,6 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::AddLayer(std::unique_ptr<Layer> layer)
-    {
-        if (!layer)
-        {
-            return E_INVALIDARG;
-        }
-
-        if (!m_device || !m_swapChain || !m_d2dContext)
-        {
-            return E_UNEXPECTED;
-        }
-
-        try
-        {
-            const HRESULT result = layer->Initialize(*m_device.Get());
-            if (FAILED(result))
-            {
-                layer->Shutdown();
-                return result;
-            }
-
-            // 뒤에 등록한 레이어가 나중에 그려진다.
-            m_layers.push_back(std::move(layer));
-        }
-        catch (const std::bad_alloc&)
-        {
-            // 목록 확장 실패 시 소유권은 아직 지역 변수에 남아 있다.
-            if (layer)
-            {
-                layer->Shutdown();
-            }
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            if (layer)
-            {
-                layer->Shutdown();
-            }
-            return E_FAIL;
-        }
-
-        return S_OK;
-    }
-
     void Engine::Shutdown() noexcept
     {
         StopAnimation();
@@ -439,6 +394,51 @@ namespace D3D11ImageView
 
         m_camera = Camera{};
         m_fitToView = true;
+    }
+
+    HRESULT Engine::AddLayer(std::unique_ptr<Layer> layer)
+    {
+        if (!layer)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (!m_device || !m_swapChain || !m_d2dContext)
+        {
+            return E_UNEXPECTED;
+        }
+
+        try
+        {
+            const HRESULT result = layer->Initialize(*m_device.Get());
+            if (FAILED(result))
+            {
+                layer->Shutdown();
+                return result;
+            }
+
+            // 뒤에 등록한 레이어가 나중에 그려진다.
+            m_layers.push_back(std::move(layer));
+        }
+        catch (const std::bad_alloc&)
+        {
+            // 목록 확장 실패 시 소유권은 아직 지역 변수에 남아 있다.
+            if (layer)
+            {
+                layer->Shutdown();
+            }
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            if (layer)
+            {
+                layer->Shutdown();
+            }
+            return E_FAIL;
+        }
+
+        return S_OK;
     }
 
     bool Engine::Update(double deltaSeconds) noexcept
@@ -667,6 +667,17 @@ namespace D3D11ImageView
         return m_swapChain->Present(1, 0);
     }
 
+    HRESULT Engine::TestPresent()
+    {
+        if (!m_swapChain)
+        {
+            return E_UNEXPECTED;
+        }
+
+        // 프레임을 출력하지 않고 표시 재개가 가능한지 확인한다.
+        return m_swapChain->Present(0, DXGI_PRESENT_TEST);
+    }
+
     HRESULT Engine::Resize(UINT width, UINT height)
     {
         if (!m_device || !m_context || !m_swapChain || !m_d2dContext)
@@ -745,9 +756,68 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    bool Engine::HasImage() const noexcept
+    HRESULT Engine::SetImageTexture(ID3D11Texture2D* texture)
     {
-        return m_imageLayer != nullptr && m_imageLayer->HasImage();
+        if (!m_context || m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const HRESULT result = m_imageLayer->SetImageTexture(*m_context.Get(), texture);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        StopAnimation();
+
+        m_camera.SetImageSize(m_imageLayer->GetImageWidth(), m_imageLayer->GetImageHeight());
+
+        m_fitToView = true;
+        m_camera.Fit();
+
+        return S_OK;
+    }
+
+    HRESULT Engine::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
+    {
+        if (!m_context || m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const bool hadImage = m_imageLayer->HasImage();
+        const UINT previousWidth = m_imageLayer->GetImageWidth();
+        const UINT previousHeight = m_imageLayer->GetImageHeight();
+
+        const HRESULT result = m_imageLayer->SetImageSharedTexture(
+            *m_context.Get(),
+            sharedHandle,
+            acquireKey,
+            releaseKey);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        const UINT width = m_imageLayer->GetImageWidth();
+        const UINT height = m_imageLayer->GetImageHeight();
+
+        // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
+        if (!hadImage ||
+            width != previousWidth ||
+            height != previousHeight)
+        {
+            StopAnimation();
+            m_camera.SetImageSize(width, height);
+
+            m_fitToView = true;
+            m_camera.Fit();
+        }
+
+        return S_OK;
     }
 
     HRESULT Engine::SetImageBGRA8(
@@ -781,19 +851,6 @@ namespace D3D11ImageView
         m_fitToView = true;
     }
 
-    bool Engine::FitImage() noexcept
-    {
-        if (!HasImage() || !m_camera.Fit())
-        {
-            return false;
-        }
-
-        StopAnimation();
-        m_fitToView = true;
-
-        return true;
-    }
-
     bool Engine::SetImageVisible(bool visible) noexcept
     {
         if (m_imageLayer == nullptr || m_imageLayer->IsVisible() == visible)
@@ -808,6 +865,19 @@ namespace D3D11ImageView
     bool Engine::IsImageVisible() const noexcept
     {
         return m_imageLayer != nullptr && m_imageLayer->IsVisible();
+    }
+
+    bool Engine::FitImage() noexcept
+    {
+        if (!HasImage() || !m_camera.Fit())
+        {
+            return false;
+        }
+
+        StopAnimation();
+        m_fitToView = true;
+
+        return true;
     }
 
     bool Engine::ActualSize() noexcept
@@ -941,6 +1011,13 @@ namespace D3D11ImageView
         return true;
     }
 
+    void Engine::StopAnimation() noexcept
+    {
+        // 목표 배율로 이동하지 않고 현재 화면 상태에서 멈춘다.
+        m_zoomAnimation = ZoomAnimation{};
+        m_panInertia = PanInertia{};
+    }
+
     void Engine::SetZoomAnimationEnabled(bool enabled) noexcept
     {
         m_zoomAnimationEnabled = enabled;
@@ -960,22 +1037,9 @@ namespace D3D11ImageView
         }
     }
 
-    void Engine::StopAnimation() noexcept
+    bool Engine::HasImage() const noexcept
     {
-        // 목표 배율로 이동하지 않고 현재 화면 상태에서 멈춘다.
-        m_zoomAnimation = ZoomAnimation{};
-        m_panInertia = PanInertia{};
-    }
-
-    HRESULT Engine::TestPresent()
-    {
-        if (!m_swapChain)
-        {
-            return E_UNEXPECTED;
-        }
-
-        // 프레임을 출력하지 않고 표시 재개가 가능한지 확인한다.
-        return m_swapChain->Present(0, DXGI_PRESENT_TEST);
+        return m_imageLayer != nullptr && m_imageLayer->HasImage();
     }
 
     HRESULT Engine::UploadImage(
@@ -1022,4 +1086,5 @@ namespace D3D11ImageView
 
         return S_OK;
     }
+
 }

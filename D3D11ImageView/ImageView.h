@@ -1,5 +1,7 @@
 #pragma once
 
+#include <d3d11.h> // for ID3D11Texture2D
+
 #include "Camera.h"
 #include "Export.h"
 #include "Layer.h"
@@ -32,6 +34,14 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;
         // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
+
+        // 같은 장치에서 생성한, 내용을 변경하지 않는 텍스처를 접수한다.
+        // 반환 전에 COM 참조를 확보한다. S_OK는 GPU 복사 완료가 아닌 명령 접수다.
+        D3D11IMAGEVIEW_API HRESULT SetImageTexture(ID3D11Texture2D* texture);
+
+        // NT 공유 핸들을 접수하며, 반환 전에 DLL 소유 핸들을 복제한다.
+        // 원본 재사용은 함수 반환이 아닌 keyed mutex의 접근 권한 획득으로 결정한다.
+        D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
         // 이미지 데이터는 반환 전에 복사한다. S_OK는 실행 완료가 아닌 명령 접수다.
         // GPU 작업 실패는 GetLastResult로 확인하며, 종료 시 미실행 명령은 취소된다.
