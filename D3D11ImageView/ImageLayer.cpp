@@ -1,4 +1,4 @@
-#include "ImageLayer.h"
+﻿#include "ImageLayer.h"
 
 #include "ImageShaderSource.h"
 
@@ -14,6 +14,7 @@
 #include <span>    // for std::span
 #include <new> // for std::bad_alloc
 #include <vector> // for std::vector
+#include <cmath> // for std::isfinite, std::ldexp
 
 #pragma comment(lib, "D3DCompiler.lib")
 #pragma comment(lib, "OneCore.lib")
@@ -22,6 +23,9 @@ namespace D3D11ImageView
 {
     namespace
     {
+        // 타일 경계를 확인할 때만 true로 바꾸고 다시 빌드한다.
+        constexpr bool renderWireFrame = false;
+
         struct Vertex
         {
             float m_x;
@@ -201,6 +205,27 @@ namespace D3D11ImageView
             return result;
         }
 
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> wirePixelShader;
+
+        if constexpr (renderWireFrame)
+        {
+            Microsoft::WRL::ComPtr<ID3DBlob> bytecode;
+            result = CompileImageShader("PSWireMain", "ps_5_0", bytecode);
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            result = device.CreatePixelShader(bytecode->GetBufferPointer(),
+                bytecode->GetBufferSize(), nullptr, wirePixelShader.GetAddressOf());
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+        }
+
         // 위치는 이미지 사각형 안에서의 비율, Y 아래쪽 양수
         constexpr Vertex vertices[]
         {
@@ -312,6 +337,7 @@ namespace D3D11ImageView
         m_vertexShader = std::move(vertexShader);
         m_pixelShader = std::move(pixelShader);
         m_grayPixelShader = std::move(grayPixelShader);
+        m_wirePixelShader = std::move(wirePixelShader);
 
         m_vertexBuffer = std::move(vertexBuffer);
         m_inputLayout = std::move(inputLayout);
@@ -421,20 +447,70 @@ namespace D3D11ImageView
                 // 다음 타일 생성에 실패해도 이전 SRV가 바인딩된 채 남지 않게 한다.
                 ID3D11ShaderResourceView* emptyView = nullptr;
                 context.PSSetShaderResources(0, 1, &emptyView);
+
+                if constexpr (renderWireFrame)
+                {
+                    if (m_tileCache.HasImage())
+                    {
+                        // 기존 사각형 정점을 재사용해 타일 안쪽에 화면 1픽셀 두께의 띠 네 개를 그린다.
+                        // 삼각형 와이어프레임 모드와 달리 타일 내부의 대각선은 표시하지 않는다.
+                        const float pixelX = static_cast<float>(2.0 / viewWidth);
+                        const float pixelY = static_cast<float>(2.0 / viewHeight);
+                        const float width = transform.m_scaleX < pixelX ? transform.m_scaleX : pixelX;
+                        const float height = -transform.m_scaleY < pixelY ? -transform.m_scaleY : pixelY;
+                        const ImageTransform borders[]
+                        {
+                            { transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY },
+                            { transform.m_scaleX, -height, transform.m_offsetX,
+                                transform.m_offsetY + transform.m_scaleY + height },
+                            { width, transform.m_scaleY, transform.m_offsetX, transform.m_offsetY },
+                            { width, transform.m_scaleY,
+                                transform.m_offsetX + transform.m_scaleX - width, transform.m_offsetY }
+                        };
+
+                        context.PSSetShader(m_wirePixelShader.Get(), nullptr, 0);
+
+                        for (const auto& border : borders)
+                        {
+                            context.UpdateSubresource(m_transformBuffer.Get(), 0, nullptr, &border, 0, 0);
+                            context.Draw(6, 0);
+                        }
+
+                        context.PSSetShader(pixelShader, nullptr, 0);
+                    }
+                }
             };
         
 
         if (m_tileCache.HasImage())
         {
+            const std::uint32_t level = SelectLod(camera.GetZoom());
+
+            TileCache::LodSize lodSize{};
+
+            if (!m_tileCache.TryGetLodSize(level, lodSize))
+            {
+                return E_UNEXPECTED;
+            }
+
+            // LOD 좌표를 원본 이미지 좌표로 변환할 배율
+            const double lodToImageX = static_cast<double>(m_imageWidth) / lodSize.m_width;
+            const double lodToImageY = static_cast<double>(m_imageHeight) / lodSize.m_height;
+
             const Point2D visibleTopLeft = camera.ViewToImage({ 0.0, 0.0 });
             const Point2D visibleBottomRight = camera.ViewToImage({ viewWidth, viewHeight });
 
             TileCache::TileRange range{};
 
+            // 카메라가 반환한 원본 좌표를 선택한 LOD의 좌표로 변환한다.
+            // 이미지 원본 좌표에서 LOD 좌표로 갈 때는 나눈다.
             if (!m_tileCache.TryGetVisibleTileRange(
-                visibleTopLeft.m_x, visibleTopLeft.m_y,
-                visibleBottomRight.m_x, visibleBottomRight.m_y,
-                range))
+                visibleTopLeft.m_x / lodToImageX,
+                visibleTopLeft.m_y / lodToImageY,
+                visibleBottomRight.m_x / lodToImageX,
+                visibleBottomRight.m_y / lodToImageY,
+                range,
+                level))
             {
                 return S_OK;
             }
@@ -444,7 +520,7 @@ namespace D3D11ImageView
             {
                 for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
                 {
-                    const TileCache::TileIndex index{ column, row };
+                    const TileCache::TileIndex index{ column, row, level };
 
                     TileCache::TileRegion region{};
                     TileCache::TileRegion uploadRegion{};
@@ -470,10 +546,12 @@ namespace D3D11ImageView
                     }
 
                     // 이미지 좌표
-                    const double left = static_cast<double>(region.m_x);
-                    const double top = static_cast<double>(region.m_y);
-                    const double right = left + static_cast<double>(region.m_width);
-                    const double bottom = top + static_cast<double>(region.m_height);
+                    // 타일 영역은 LOD 좌표이므로, 카메라에 전달하기 전에 원본 좌표로 변환한다.
+                    // LOD 좌표에서 이미지 원본 좌표로 갈 때는 곱한다.
+                    const double left = static_cast<double>(region.m_x) * lodToImageX;
+                    const double top = static_cast<double>(region.m_y) * lodToImageY;
+                    const double right = (static_cast<double>(region.m_x) + region.m_width) * lodToImageX;
+                    const double bottom = (static_cast<double>(region.m_y) + region.m_height) * lodToImageY;
 
                     // 확장 텍스처 안에서 원래 타일이 차지하는 범위를 구한다.
                     // 타일 경계의 선형 보간이 이어지도록 텍스처에 이웃 픽셀을 포함했다.
@@ -528,6 +606,7 @@ namespace D3D11ImageView
         m_inputLayout.Reset();
         m_vertexBuffer.Reset();
 
+        m_wirePixelShader.Reset();
         m_grayPixelShader.Reset();
         m_pixelShader.Reset();
         m_vertexShader.Reset();
@@ -724,6 +803,7 @@ namespace D3D11ImageView
     void ImageLayer::ClearImage() noexcept
     {
         m_tileCache.ClearImage();
+        m_selectedLod.reset();
         m_imageView.Reset();
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
         m_imageWidth = 0;
@@ -979,6 +1059,7 @@ namespace D3D11ImageView
         }
 
         m_tileCache.ClearImage();
+        m_selectedLod.reset();
 
         m_imageView = std::move(imageView);
         m_imageFormat = description.Format;
@@ -992,6 +1073,59 @@ namespace D3D11ImageView
     {
         m_poolSlots.clear();
         m_poolGeneration = 0;
+    }
+
+    std::uint32_t ImageLayer::SelectLod(double zoom) noexcept
+    {
+        const std::uint32_t count = m_tileCache.GetLodCount();
+
+        if (count == 0 || !std::isfinite(zoom) || zoom <= 0.0)
+        {
+            m_selectedLod.reset();
+
+            return 0;
+        }
+
+        if (!m_selectedLod || *m_selectedLod >= count)
+        {
+            // 첫 선택에는 이전 상태가 없으므로 기본 배율 기준을 사용한다.
+            std::uint32_t level = 0;
+            double pixelScale = zoom;
+
+            while (level + 1 < count && pixelScale <= 0.5)
+            {
+                pixelScale *= 2.0;
+                ++level;
+            }
+
+            m_selectedLod = level;
+
+            return level;
+        }
+
+        std::uint32_t level = *m_selectedLod;
+
+        // 현재 LOD의 픽셀 하나가 화면에서 차지하는 대략적인 크기다.
+        // std::ldexp(a,b) = a x 2^b
+        double pixelScale = std::ldexp(zoom, static_cast<int>(level));
+
+        // 충분히 축소되었을 때만 더 작은 해상도로 전환한다.
+        while (level + 1 < count && pixelScale <= 0.45)
+        {
+            pixelScale *= 2.0;
+            ++level;
+        }
+
+        // 약간의 확대는 허용하고, 기준을 넘으면 더 상세한 단계로 돌아간다.
+        while (level > 0 && pixelScale > 1.10)
+        {
+            pixelScale *= 0.5;
+            --level;
+        }
+
+        m_selectedLod = level;
+
+        return level;
     }
 
     HRESULT ImageLayer::UploadImage(
@@ -1072,6 +1206,7 @@ namespace D3D11ImageView
         }
 
         // 원본 보관이 성공했을 때만 기존 이미지를 교체한다.
+        m_selectedLod.reset();
         m_imageView.Reset();
         m_imageFormat = format;
         m_imageWidth = width;

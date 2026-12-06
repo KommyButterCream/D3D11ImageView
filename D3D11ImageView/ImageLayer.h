@@ -11,6 +11,7 @@
 #include <vector> // for std::vector
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <span>    // for std::span
+#include <optional> // for std::optional
 
 namespace D3D11ImageView
 {
@@ -66,6 +67,9 @@ namespace D3D11ImageView
         }
 
     private:
+        // 내부 검증에서만 LOD 선택 상태를 관찰한다.
+        friend struct ImageLayerTestAccess;
+
         struct RegisteredTextureSlot
         {
             Microsoft::WRL::ComPtr<ID3D11Texture2D> m_texture;
@@ -89,6 +93,9 @@ namespace D3D11ImageView
 
         void ClearTexturePool() noexcept;
 
+        // 화면 배율에 맞는 기본 LOD를 구한다. 픽셀이나 GPU 자원은 생성하지 않는다.
+        [[nodiscard]] std::uint32_t SelectLod(double zoom) noexcept;
+
         HRESULT UploadImage(
             std::uint32_t width,
             std::uint32_t height,
@@ -108,12 +115,14 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_wirePixelShader;
 
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
         Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
 
         TileCache m_tileCache;
+        std::optional<std::uint32_t> m_selectedLod;
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;

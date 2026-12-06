@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 namespace D3D11ImageView
 {
@@ -50,6 +50,12 @@ float4 PSGrayMain(VertexOutput input) : SV_TARGET
 	// R8의 밝기를 RGB에 동일하게 적용
 	float gray = imageTexture.Sample(imageSampler, input.texCoord).r;
 	return float4(gray, gray, gray, 1.0f);
+}
+
+// 디버그 테두리는 텍스처를 읽지 않고 초록색 사각형으로 그린다.
+float4 PSWireMain(VertexOutput input) : SV_TARGET
+{
+    return float4(0.0f, 1.0f, 0.0f, 1.0f);
 }
 
 )hlsl";
