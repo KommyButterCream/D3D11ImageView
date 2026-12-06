@@ -1,4 +1,4 @@
-﻿#include "ImageLayer.h"
+#include "ImageLayer.h"
 
 #include "ImageShaderSource.h"
 
@@ -32,14 +32,21 @@ namespace D3D11ImageView
 
         struct ImageTransform
         {
+            // 화면에서 그릴 위치와 크기
             float m_scaleX;
             float m_scaleY;
             float m_offsetX;
             float m_offsetY;
+
+            // 텍스처에서 사용할 부분
+            float m_uvScaleX;
+            float m_uvScaleY;
+            float m_uvOffsetX;
+            float m_uvOffsetY;
         };
 
-        // HLSL의 float2 두 개와 동일한 메모리 배치를 유지한다.
-        static_assert(sizeof(ImageTransform) == 16);
+        // HLSL의 float2 네 개와 동일한 메모리 배치를 유지한다.
+        static_assert(sizeof(ImageTransform) == 32);
 
         HRESULT CompileImageShader(
             const char* entryPoint,
@@ -266,7 +273,7 @@ namespace D3D11ImageView
 
         D3D11_SAMPLER_DESC samplerDescription{};
 
-        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT; // D3D11_FILTER_MIN_MAG_MIP_POINT
         samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
         samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
         samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -341,30 +348,7 @@ namespace D3D11ImageView
         const double viewWidth = static_cast<double>(frameContext.m_viewWidth);
         const double viewHeight = static_cast<double>(frameContext.m_viewHeight);
 
-        const Point2D topLeft = camera.ImageToView({ 0.0, 0.0 });
-        const Point2D bottomRight = camera.ImageToView(
-            {
-                static_cast<double>(m_imageWidth),
-                static_cast<double>(m_imageHeight)
-            });
-
-        // 이미지 사각형의 0~1 좌표를 NDC로 변환할 배율과 오프셋이다.
-        const ImageTransform transform
-        {
-            static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
-            static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
-            static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
-            static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight)
-        };
-
-        context.UpdateSubresource(
-            m_transformBuffer.Get(),
-            0,
-            nullptr,
-            &transform,
-            0,
-            0);
-
+        // 모든 타일과 단일 텍스처가 공통으로 사용하는 그리기 상태
         ID3D11Buffer* transformBuffer = m_transformBuffer.Get();
         context.VSSetConstantBuffers(0, 1, &transformBuffer);
 
@@ -391,16 +375,144 @@ namespace D3D11ImageView
 
         context.PSSetShader(pixelShader, nullptr, 0);
 
-        ID3D11ShaderResourceView* imageView = m_imageView.Get();
-        context.PSSetShaderResources(0, 1, &imageView);
-
         ID3D11SamplerState* imageSampler = m_imageSampler.Get();
         context.PSSetSamplers(0, 1, &imageSampler);
 
-        context.Draw(6, 0);
+        // 이미지 좌표의 사각형에 지정한 텍스처 영역을 그린다.
+        const auto drawImageRegion = [&](
+            ID3D11ShaderResourceView* imageView,
+            double left,
+            double top,
+            double right,
+            double bottom,
+            float uvScaleX,
+            float uvScaleY,
+            float uvOffsetX,
+            float uvOffsetY)
+            {
+                // 이미지 좌표계에서 뷰 좌표계로 변환
+                const Point2D topLeft = camera.ImageToView({ left, top });
+                const Point2D bottomRight = camera.ImageToView({ right, bottom });
 
-        ID3D11ShaderResourceView* emptyView = nullptr;
-        context.PSSetShaderResources(0, 1, &emptyView);
+                // 뷰 좌표를 NDC 로 변환 후 Camera Constant 버퍼에 복사 후 렌더링
+                const ImageTransform transform
+                {
+                    static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
+                    static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
+                    static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
+                    static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight),
+                    uvScaleX,
+                    uvScaleY,
+                    uvOffsetX,
+                    uvOffsetY
+                };
+
+                context.UpdateSubresource(
+                    m_transformBuffer.Get(),
+                    0,
+                    nullptr,
+                    &transform,
+                    0,
+                    0);
+
+                context.PSSetShaderResources(0, 1, &imageView);
+                context.Draw(6, 0);
+
+                // 다음 타일 생성에 실패해도 이전 SRV가 바인딩된 채 남지 않게 한다.
+                ID3D11ShaderResourceView* emptyView = nullptr;
+                context.PSSetShaderResources(0, 1, &emptyView);
+            };
+        
+
+        if (m_tileCache.HasImage())
+        {
+            const Point2D visibleTopLeft = camera.ViewToImage({ 0.0, 0.0 });
+            const Point2D visibleBottomRight = camera.ViewToImage({ viewWidth, viewHeight });
+
+            TileCache::TileRange range{};
+
+            if (!m_tileCache.TryGetVisibleTileRange(
+                visibleTopLeft.m_x, visibleTopLeft.m_y,
+                visibleBottomRight.m_x, visibleBottomRight.m_y,
+                range))
+            {
+                return S_OK;
+            }
+
+            // 각 타일 마다 그려질 Region 을 계산하고 타일캐시에 SRV 를 조회, 생성한 후 렌더링 
+            for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
+            {
+                for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
+                {
+                    const TileCache::TileIndex index{ column, row };
+
+                    TileCache::TileRegion region{};
+                    TileCache::TileRegion uploadRegion{};
+
+                    if (!m_tileCache.TryGetTileRegion(index, region) ||
+                        !m_tileCache.TryGetTileUploadRegion(index, uploadRegion))
+                    {
+                        return E_UNEXPECTED;
+                    }
+
+                    ID3D11ShaderResourceView* imageView = nullptr;
+
+                    // 캐시에 있으면 SRV 를 반환하고
+                    // 캐시에 없으면 Texture 와 SRV 생성 후 캐시에 넣어둔다.
+                    const HRESULT result = m_tileCache.GetOrCreateTile(
+                        *m_device.Get(),
+                        index,
+                        imageView);
+
+                    if (FAILED(result))
+                    {
+                        return result;
+                    }
+
+                    // 이미지 좌표
+                    const double left = static_cast<double>(region.m_x);
+                    const double top = static_cast<double>(region.m_y);
+                    const double right = left + static_cast<double>(region.m_width);
+                    const double bottom = top + static_cast<double>(region.m_height);
+
+                    // 확장 텍스처 안에서 원래 타일이 차지하는 범위를 구한다.
+                    // 타일 경계의 선형 보간이 이어지도록 텍스처에 이웃 픽셀을 포함했다.
+                    // 추가 픽셀은 보간에만 사용하고, 원래 타일 영역이 사각형에 대응하도록 UV를 보정한다.
+                    const float textureWidth = static_cast<float>(uploadRegion.m_width);
+                    const float textureHeight = static_cast<float>(uploadRegion.m_height);
+
+                    const float uvScaleX = static_cast<float>(region.m_width) / textureWidth;
+                    const float uvScaleY = static_cast<float>(region.m_height) / textureHeight;
+                    const float uvOffsetX = static_cast<float>(region.m_x - uploadRegion.m_x) / textureWidth;
+                    const float uvOffsetY = static_cast<float>(region.m_y - uploadRegion.m_y) / textureHeight;
+
+                    drawImageRegion(
+                        imageView,
+                        left,
+                        top,
+                        right,
+                        bottom,
+                        uvScaleX,
+                        uvScaleY,
+                        uvOffsetX,
+                        uvOffsetY);
+                }
+            }
+        }
+        else
+        {
+            // 외부 텍스쳐와 공유 풀 입력은 기존 단일 텍스쳐 경로를 사용
+            drawImageRegion(
+                m_imageView.Get(),
+                0.0,
+                0.0,
+                static_cast<double>(m_imageWidth),
+                static_cast<double>(m_imageHeight),
+                1.0f,
+                1.0f,
+                0.0f,
+                0.0f);
+        }
 
         return S_OK;
     }
@@ -611,7 +723,7 @@ namespace D3D11ImageView
 
     void ImageLayer::ClearImage() noexcept
     {
-        // 이미지 참조와 메타데이터를 함께 비운다.
+        m_tileCache.ClearImage();
         m_imageView.Reset();
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
         m_imageWidth = 0;
@@ -866,6 +978,8 @@ namespace D3D11ImageView
             return result;
         }
 
+        m_tileCache.ClearImage();
+
         m_imageView = std::move(imageView);
         m_imageFormat = description.Format;
         m_imageWidth = description.Width;
@@ -892,9 +1006,7 @@ namespace D3D11ImageView
             return E_UNEXPECTED;
         }
 
-        if (width == 0 || height == 0 ||
-            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
-            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        if (width == 0 || height == 0)
         {
             return E_INVALIDARG;
         }
@@ -915,9 +1027,15 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        const std::uint32_t rowBytes = width * bytesPerPixel;
+        // 곱셈 전에 검사해 큰 이미지의 행 크기 오버플로를 방지한다.
+        if (width > stride / bytesPerPixel)
+        {
+            return E_INVALIDARG;
+        }
 
-        if (stride < rowBytes || pixels.size() < rowBytes)
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * bytesPerPixel;
+
+        if (pixels.size() < rowBytes)
         {
             return E_INVALIDARG;
         }
@@ -928,46 +1046,33 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        D3D11_TEXTURE2D_DESC description{};
-        description.Width = width;
-        description.Height = height;
-        description.MipLevels = 1;
-        description.ArraySize = 1;
-        description.Format = format;
-        description.SampleDesc.Count = 1;
-        description.Usage = D3D11_USAGE_IMMUTABLE;
-        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-        D3D11_SUBRESOURCE_DATA initialData{};
-        initialData.pSysMem = pixels.data();
-        initialData.SysMemPitch = stride;
-
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-
-        HRESULT result = m_device->CreateTexture2D(
-            &description,
-            &initialData,
-            texture.GetAddressOf());
-
-        if (FAILED(result))
+        try
         {
-            return result;
+            std::vector<std::uint8_t> ownedPixels(pixels.begin(), pixels.end());
+
+            const HRESULT result = m_tileCache.SetImage(
+                width,
+                height,
+                stride,
+                format,
+                std::move(ownedPixels));
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
         }
 
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageView;
-
-        result = m_device->CreateShaderResourceView(
-            texture.Get(),
-            nullptr,
-            imageView.GetAddressOf());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 모든 생성이 성공했을 때만 기존 이미지를 교체한다.
-        m_imageView = std::move(imageView);
+        // 원본 보관이 성공했을 때만 기존 이미지를 교체한다.
+        m_imageView.Reset();
         m_imageFormat = format;
         m_imageWidth = width;
         m_imageHeight = height;

@@ -166,6 +166,7 @@
     <ClCompile Include="ImageLayer.cpp" />
     <ClCompile Include="OverlayLayer.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
+    <ClCompile Include="TileCache.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Camera.h" />
@@ -178,6 +179,7 @@
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
     <ClInclude Include="TexturePoolTypes.h" />
+    <ClInclude Include="TileCache.h" />
     <ClInclude Include="UniqueHandle.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <cstddef> // for std::size_t
@@ -573,9 +573,13 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        if (width == 0 || height == 0 ||
-            width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
-            height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        if (width == 0 || height == 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        // CPU 이미지는 타일로 나눈다. 행 크기는 곱셈 전에 검사한다.
+        if (width > stride / bytesPerPixel)
         {
             return E_INVALIDARG;
         }

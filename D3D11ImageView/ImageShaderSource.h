@@ -21,6 +21,8 @@ cbuffer ImageTransformBuffer : register(b0)
 {
 	float2 imageScale;
 	float2 imageOffset;
+	float2 uvScale;
+	float2 uvOffset;
 };
 
 VertexOutput VSMain(VertexInput input)
@@ -30,7 +32,7 @@ VertexOutput VSMain(VertexInput input)
 	float2 position = input.position * imageScale + imageOffset;	
 
 	output.position = float4(position, 0.0f, 1.0f);
-	output.texCoord = input.texCoord;
+	output.texCoord = input.texCoord * uvScale + uvOffset;
 
 	return output;
 }

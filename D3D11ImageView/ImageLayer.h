@@ -2,6 +2,7 @@
 
 #include "Layer.h"
 #include "TexturePoolTypes.h"
+#include "TileCache.h"
 
 #include <dxgi.h> // for IDXGIKeyedMutex
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
@@ -51,7 +52,7 @@ namespace D3D11ImageView
 
         [[nodiscard]] bool HasImage() const noexcept
         {
-            return m_imageView.Get() != nullptr;
+            return m_tileCache.HasImage() || m_imageView.Get() != nullptr;
         }
 
         [[nodiscard]] std::uint32_t GetImageWidth() const noexcept
@@ -111,6 +112,8 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
         Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
+
+        TileCache m_tileCache;
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
