@@ -77,7 +77,8 @@ namespace D3D11ImageView
         }
 
         // 검사가 모두 끝난 뒤에만 기존 이미지 상태를 교체한다.
-        m_tiles.clear();
+        m_tilesByLod.clear();
+        m_tileDevice.Reset();
         m_lodImages.clear();
         m_pixels = std::move(pixels);
 
@@ -91,7 +92,8 @@ namespace D3D11ImageView
 
     void TileCache::ClearImage() noexcept
     {
-        m_tiles.clear();
+        m_tilesByLod.clear();
+        m_tileDevice.Reset();
         m_lodImages.clear();
 
         // 원본 픽셀과 확보한 버퍼 용량을 함께 해제한다.
@@ -412,34 +414,58 @@ namespace D3D11ImageView
     {
         imageView = nullptr;
 
-        // 하나의 캐시에 서로 다른 장치의 GPU 자원이 섞이지 않도록 한다.
-        if (!m_tiles.empty())
-        {
-            Microsoft::WRL::ComPtr<ID3D11Device> cachedDevice;
-            m_tiles.front().m_imageView->GetDevice(cachedDevice.GetAddressOf());
-
-            if (cachedDevice.Get() != &device)
-            {
-                return E_INVALIDARG;
-            }
-        }
-
-        for (const auto& tile : m_tiles)
-        {
-            if (tile.m_index == index)
-            {
-                imageView = tile.m_imageView.Get();
-
-                return S_OK;
-            }
-        }
-
-        // 잘못된 타일 요청 때문에 불필요한 축소 이미지를 생성하지 않도록 먼저 검사
+        // 잘못된 입력으로 슬롯이나 CPU 축소본을 생성하지 않는다.
         TileRegion region{};
 
-        if (!TryGetTileRegion(index, region))
+        if (!HasImage() || !TryGetTileRegion(index, region))
         {
             return E_INVALIDARG;
+        }
+
+        if (m_tileDevice && m_tileDevice.Get() != &device)
+        {
+            return E_INVALIDARG;
+        }
+
+        const std::size_t columnCount = GetColumnCount(index.m_level);
+        const std::size_t rowCount = GetRowCount(index.m_level);
+
+        try
+        {
+            if (m_tilesByLod.empty())
+            {
+                m_tilesByLod.resize(GetLodCount());
+            }
+
+            auto& slots = m_tilesByLod[index.m_level];
+
+            if (slots.empty())
+            {
+                // 곱셈 전에 검사하고, 빈 COM 포인터 슬롯만 확보한다.
+                if (rowCount > slots.max_size() / columnCount)
+                {
+                    return E_OUTOFMEMORY;
+                }
+
+                slots.resize(rowCount * columnCount);
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+
+        auto& slot = m_tilesByLod[index.m_level][static_cast<std::size_t>(index.m_row) * columnCount + index.m_column];
+
+        if (slot)
+        {
+            imageView = slot.Get();
+
+            return S_OK;
         }
 
         HRESULT result = EnsureLod(index.m_level);
@@ -480,33 +506,22 @@ namespace D3D11ImageView
             return result;
         }
 
-        CachedTile tile{};
-        tile.m_index = index;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> createdView;
 
         result = device.CreateShaderResourceView(
             texture.Get(),
             nullptr,
-            tile.m_imageView.GetAddressOf());
+            createdView.GetAddressOf());
 
         if (FAILED(result))
         {
             return result;
         }
 
-        try
-        {
-            m_tiles.push_back(std::move(tile));
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
-
-        imageView = m_tiles.back().m_imageView.Get();
+        // 모든 GPU 자원 생성에 성공한 뒤에만 슬롯과 장치를 확정한다.
+        slot = std::move(createdView);
+        m_tileDevice = &device;
+        imageView = slot.Get();
 
         return S_OK;
     }

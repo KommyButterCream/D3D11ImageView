@@ -24,7 +24,7 @@ namespace D3D11ImageView
     namespace
     {
         // 타일 경계를 확인할 때만 true로 바꾸고 다시 빌드한다.
-        constexpr bool renderWireFrame = false;
+        constexpr bool renderWireFrame = true;
 
         struct Vertex
         {
@@ -132,10 +132,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3DBlob> vertexShaderBytecode;
 
-        HRESULT result = CompileImageShader(
-            "VSMain",
-            "vs_5_0",
-            vertexShaderBytecode);
+        HRESULT result = CompileImageShader("VSMain", "vs_5_0", vertexShaderBytecode);
 
         if (FAILED(result))
         {
@@ -157,10 +154,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3DBlob> pixelShaderBytecode;
 
-        result = CompileImageShader(
-            "PSMain",
-            "ps_5_0",
-            pixelShaderBytecode);
+        result = CompileImageShader("PSMain", "ps_5_0", pixelShaderBytecode);
 
         if (FAILED(result))
         {
@@ -182,10 +176,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3DBlob> grayPixelShaderBytecode;
 
-        result = CompileImageShader(
-            "PSGrayMain",
-            "ps_5_0",
-            grayPixelShaderBytecode);
+        result = CompileImageShader("PSGrayMain", "ps_5_0", grayPixelShaderBytecode);
 
         if (FAILED(result))
         {
@@ -209,16 +200,20 @@ namespace D3D11ImageView
 
         if constexpr (renderWireFrame)
         {
-            Microsoft::WRL::ComPtr<ID3DBlob> bytecode;
-            result = CompileImageShader("PSWireMain", "ps_5_0", bytecode);
+            Microsoft::WRL::ComPtr<ID3DBlob> WireFraneShaderBytecode;
+
+            result = CompileImageShader("PSWireMain", "ps_5_0", WireFraneShaderBytecode);
 
             if (FAILED(result))
             {
                 return result;
             }
 
-            result = device.CreatePixelShader(bytecode->GetBufferPointer(),
-                bytecode->GetBufferSize(), nullptr, wirePixelShader.GetAddressOf());
+            result = device.CreatePixelShader(
+                WireFraneShaderBytecode->GetBufferPointer(),
+                WireFraneShaderBytecode->GetBufferSize(),
+                nullptr, 
+                wirePixelShader.GetAddressOf());
 
             if (FAILED(result))
             {
@@ -458,14 +453,13 @@ namespace D3D11ImageView
                         const float pixelY = static_cast<float>(2.0 / viewHeight);
                         const float width = transform.m_scaleX < pixelX ? transform.m_scaleX : pixelX;
                         const float height = -transform.m_scaleY < pixelY ? -transform.m_scaleY : pixelY;
+
                         const ImageTransform borders[]
                         {
                             { transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY },
-                            { transform.m_scaleX, -height, transform.m_offsetX,
-                                transform.m_offsetY + transform.m_scaleY + height },
+                            { transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY + transform.m_scaleY + height },
                             { width, transform.m_scaleY, transform.m_offsetX, transform.m_offsetY },
-                            { width, transform.m_scaleY,
-                                transform.m_offsetX + transform.m_scaleX - width, transform.m_offsetY }
+                            { width, transform.m_scaleY, transform.m_offsetX + transform.m_scaleX - width, transform.m_offsetY }
                         };
 
                         context.PSSetShader(m_wirePixelShader.Get(), nullptr, 0);

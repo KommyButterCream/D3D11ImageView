@@ -170,14 +170,8 @@ namespace D3D11ImageView
 			std::vector<std::uint8_t> m_pixels;
 		};
 
-		// 생성된 타일의 번호와 GPU 자원을 보관한다.
-		struct CachedTile
-		{
-			TileIndex m_index{};
-
-			// SRV가 타일 텍스처의 COM 참조도 유지한다.
-			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
-		};
+		// 슬롯 위치가 타일 번호를 나타내며, 빈 SRV는 아직 생성하지 않은 타일이다.
+		using TileSlots = std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>>;
 
 		// 입력 픽셀은 호출 중에만 빌리고, 성공했을 때만 output을 교체한다.
 		[[nodiscard]] static HRESULT BuildNextLod(
@@ -200,7 +194,10 @@ namespace D3D11ImageView
 		// LOD 0은 m_pixels에 보관한다. 이 목록의 인덱스 0은 LOD 1이다.
 		std::vector<LodImage> m_lodImages;
 
-		// 실제 생성한 타일만 보관한다. 렌더 스레드에서만 접근한다.
-		std::vector<CachedTile> m_tiles;
+		// 해당 LOD를 처음 사용할 때 슬롯만 확보한다. GPU 자원은 필요한 타일만 만든다.
+		std::vector<TileSlots> m_tilesByLod;
+
+		// 첫 GPU 타일 생성에 성공한 장치를 보관해 장치 혼용을 막는다.
+		Microsoft::WRL::ComPtr<ID3D11Device> m_tileDevice;
 	};
 }
