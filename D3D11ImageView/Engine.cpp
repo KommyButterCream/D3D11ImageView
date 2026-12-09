@@ -603,6 +603,24 @@ namespace D3D11ImageView
         // 배경은 프레임 시작 시 한 번만 지운다.
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
 
+        HWND window = nullptr;
+
+        const HRESULT windowResult = m_swapChain->GetHwnd(&window);
+
+        if (FAILED(windowResult))
+        {
+            return windowResult;
+        }
+
+        const UINT dpi = GetDpiForWindow(window);
+
+        if (dpi == 0)
+        {
+            return E_FAIL;
+        }
+
+        const float dpiScale = static_cast<float>(dpi) / 96.0f;
+
         const FrameContext frameContext
         {
             *m_context.Get(),
@@ -610,7 +628,8 @@ namespace D3D11ImageView
             description.Width,
             description.Height,
             *m_d2dContext.Get(),
-            *m_writeFactory.Get()
+            *m_writeFactory.Get(),
+            dpiScale
         };
 
         for (const auto& layer : m_layers)

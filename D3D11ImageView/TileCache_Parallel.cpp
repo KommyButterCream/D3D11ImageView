@@ -12,11 +12,12 @@
 namespace D3D11ImageView
 {
     std::uint32_t TileCache::SelectLodWorkerCount(
-        LodSize sourceSize, DXGI_FORMAT format, unsigned int hardwareThreads) noexcept
+		LodSize sourceSize, 
+		DXGI_FORMAT format, 
+		unsigned int hardwareThreads) noexcept
     {
         const auto available = (std::max)(1u, hardwareThreads);
-        const std::uint64_t pixels =
-            static_cast<std::uint64_t>(sourceSize.m_width) * sourceSize.m_height;
+        const std::uint64_t pixels = static_cast<std::uint64_t>(sourceSize.m_width) * sourceSize.m_height;
         std::uint32_t count = 1;
 
         // 재사용 스레드 실측 기준이다. 작은 차이는 스레드를 덜 쓰는 쪽을 선택한다.
@@ -68,7 +69,6 @@ namespace D3D11ImageView
 
         return (std::min)((std::min)(count, available), rows);
     }
-
 
 	HRESULT TileCache::StartLodRowWorkers(std::uint32_t count) noexcept
 	{

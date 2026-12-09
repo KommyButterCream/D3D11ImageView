@@ -78,6 +78,7 @@ namespace D3D11ImageView
 		{
 		case WM_PAINT: return OnPaint();
 		case WM_SIZE: return OnSize();
+		case WM_DPICHANGED_AFTERPARENT: return OnDpiChangedAfterParent();
 		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
 		case WM_LBUTTONDOWN: return OnLButtonDown();
 		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
@@ -197,6 +198,21 @@ namespace D3D11ImageView
 
 		return 0;
 	}
+
+    LRESULT ImageView_Impl::OnDpiChangedAfterParent()
+    {
+        if (SUCCEEDED(CheckReady()))
+        {
+            const HRESULT result = RequestRender();
+
+            if (FAILED(result))
+            {
+                m_lastResult = result;
+            }
+        }
+
+        return 0;
+    }
 
 	LRESULT ImageView_Impl::OnWindowPosChanged(WPARAM wParam, LPARAM lParam)
 	{

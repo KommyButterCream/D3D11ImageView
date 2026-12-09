@@ -242,6 +242,7 @@ namespace D3D11ImageView
         // 메시지별 처리는 WMHandler.cpp에 모은다.
         LRESULT OnPaint();
         LRESULT OnSize();
+        LRESULT OnDpiChangedAfterParent();
         LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
         LRESULT OnLButtonDown();
         LRESULT OnRButtonDown(LPARAM lParam);

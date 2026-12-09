@@ -22,5 +22,8 @@ namespace D3D11ImageView
 
 		ID2D1DeviceContext& m_d2dContext;
 		IDWriteFactory& m_writeFactory;
+
+		// DIP 단위의 화면 크기를 픽셀로 변환하는 배율이다.
+		float m_dpiScale = 1.0f;
 	};
 }

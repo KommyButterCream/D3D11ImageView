@@ -492,6 +492,7 @@ namespace D3D11ImageView
         if (m_tileCache.HasImage())
         {
             m_tileCache.BeginFrame();
+
             const std::uint32_t targetLevel = SelectLod(camera.GetZoom());
             const HRESULT requestResult = m_tileCache.RequestLod(targetLevel);
             if (FAILED(requestResult))
@@ -504,6 +505,7 @@ namespace D3D11ImageView
             {
                 return E_UNEXPECTED;
             }
+
             if (!m_displayedLod)
             {
                 m_displayedLod = readyLevel;
@@ -516,13 +518,13 @@ namespace D3D11ImageView
             std::uint32_t uploadedTileCount = 0;
             std::chrono::steady_clock::duration tileUploadTime{};
 
-            const auto getRange = [&](std::uint32_t level, TileCache::LodSize& size,
-                TileCache::TileRange& range)
+            const auto getRange = [&](std::uint32_t level, TileCache::LodSize& size, TileCache::TileRange& range)
             {
                 if (!m_tileCache.TryGetLodSize(level, size))
                 {
                     return false;
                 }
+
                 const double scaleX = static_cast<double>(m_imageWidth) / size.m_width;
                 const double scaleY = static_cast<double>(m_imageHeight) / size.m_height;
 
@@ -535,35 +537,43 @@ namespace D3D11ImageView
             const auto prepare = [&](std::uint32_t level, bool& complete) -> HRESULT
             {
                 complete = true;
+
                 TileCache::LodSize size{};
                 TileCache::TileRange range{};
+
                 if (!getRange(level, size, range))
                 {
                     return S_OK;
                 }
+
                 for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
                 {
                     for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
                     {
                         const TileCache::TileIndex index{column, row, level};
                         ID3D11ShaderResourceView* imageView = nullptr;
+
                         if (m_tileCache.TryGetCachedTile(index, imageView))
                         {
                             continue;
                         }
+
                         if (uploadedTileCount >= MaxTileUploadsPerFrame ||
                             (uploadedTileCount > 0 && tileUploadTime >= MaxTileUploadTime))
                         {
                             complete = false;
                             continue;
                         }
+
                         const auto begin = std::chrono::steady_clock::now();
                         const HRESULT result = m_tileCache.GetOrCreateTile(*m_device.Get(), index, imageView);
                         tileUploadTime += std::chrono::steady_clock::now() - begin;
+
                         if (FAILED(result))
                         {
                             return result;
                         }
+
                         ++uploadedTileCount;
                     }
                 }
@@ -574,20 +584,25 @@ namespace D3D11ImageView
             // 새 LOD 준비를 우선하되 이전 LOD의 보이는 타일도 보호한다.
             bool readyComplete = false;
             HRESULT prepareResult = prepare(readyLevel, readyComplete);
+
             if (FAILED(prepareResult))
             {
                 return prepareResult;
             }
+
             if (readyComplete)
             {
                 m_displayedLod = readyLevel;
+
                 if (!m_fallbackLod || readyLevel > *m_fallbackLod)
                 {
                     m_fallbackLod = readyLevel;
                 }
             }
+
             m_hasPendingTileUploads = !readyComplete;
             bool displayComplete = readyComplete;
+
             if (*m_displayedLod != readyLevel)
             {
                 prepareResult = prepare(*m_displayedLod, displayComplete);
@@ -595,21 +610,26 @@ namespace D3D11ImageView
                 {
                     return prepareResult;
                 }
+
                 m_hasPendingTileUploads = m_hasPendingTileUploads || !displayComplete;
             }
+
             if (!displayComplete && m_fallbackLod && *m_fallbackLod != *m_displayedLod)
             {
                 bool fallbackComplete = false;
                 prepareResult = prepare(*m_fallbackLod, fallbackComplete);
+               
                 if (FAILED(prepareResult))
                 {
                     return prepareResult;
                 }
+
                 if (fallbackComplete)
                 {
                     m_displayedLod = *m_fallbackLod;
                 }
             }
+
             if (m_fallbackLod)
             {
                 TileCache::LodSize fallbackSize{};
@@ -633,17 +653,21 @@ namespace D3D11ImageView
                     {
                         const TileCache::TileIndex index{column, row, level};
                         ID3D11ShaderResourceView* imageView = nullptr;
+
                         if (!m_tileCache.TryGetCachedTile(index, imageView))
                         {
                             continue;
                         }
+
                         TileCache::TileRegion region{};
                         TileCache::TileRegion uploadRegion{};
+
                         if (!m_tileCache.TryGetTileRegion(index, region) ||
                             !m_tileCache.TryGetTileUploadRegion(index, uploadRegion))
                         {
                             return E_UNEXPECTED;
                         }
+
                         // 이미지 좌표
                         // 타일 영역은 LOD 좌표이므로, 카메라에 전달하기 전에 원본 좌표로 변환한다.
                         // LOD 좌표에서 이미지 원본 좌표로 갈 때는 곱한다.
@@ -676,6 +700,7 @@ namespace D3D11ImageView
                     }
                 }
             }
+
             ID3D11ShaderResourceView* emptyView = nullptr;
             context.PSSetShaderResources(0, 1, &emptyView);
             m_tileCache.TrimGpuCache();

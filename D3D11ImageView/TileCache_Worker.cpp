@@ -473,8 +473,8 @@ namespace D3D11ImageView
                 return result;
             }
 
-            const auto workerCount = SelectLodWorkerCount(
-                source.m_size, source.m_format, std::thread::hardware_concurrency());
+            const auto workerCount = SelectLodWorkerCount(source.m_size, source.m_format, std::thread::hardware_concurrency());
+            
             result.m_result = RunLodRows(source, next, workerCount, stopToken);
 
             if (FAILED(result.m_result))

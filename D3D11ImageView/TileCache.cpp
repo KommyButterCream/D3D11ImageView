@@ -14,8 +14,6 @@
 
 namespace D3D11ImageView
 {
-
-
     HRESULT TileCache::SetImage(
         std::uint32_t width,
         std::uint32_t height,
@@ -249,8 +247,6 @@ namespace D3D11ImageView
         // 준비된 축소본이 없더라도 원본인 LOD 0은 사용할 수 있다.
         return true;
     }
-
-
 
     bool TileCache::TryGetTileRegion(TileIndex index, TileRegion& region) const noexcept
     {
@@ -541,6 +537,7 @@ namespace D3D11ImageView
         {
             return;
         }
+
         for (auto& tile : m_tilesByLod[level])
         {
             if (tile.m_imageView)
@@ -843,8 +840,6 @@ namespace D3D11ImageView
 
         return S_OK;
     }
-
-
 
     HRESULT TileCache::BuildLodRows(
         const LodSize& sourceSize,
