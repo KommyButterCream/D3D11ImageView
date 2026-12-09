@@ -5,6 +5,7 @@
 #include "Export.h"
 #include "Layer.h"
 #include "TexturePoolTypes.h"
+#include "ROITypes.h"
 
 // --- Windows · Direct3D --- //
 #include <d3d11.h> // for ID3D11Texture2D
@@ -77,6 +78,18 @@ namespace D3D11ImageView
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
+
+
+        // --- ROI 목록 관리 --- //
+        // 입력은 반환 전에 DLL 소유 데이터로 복사한다.
+        // 렌더 스레드의 처리 결과까지 기다리며 화면 표시 완료를 뜻하지 않는다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddROI(const ROIInput& input);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT UpdateROI(const ROIInput& input);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT RemoveROI(ROIId id);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ClearROIs();
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetSelectedROI(ROIId id);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetSelectedROI(ROIId& id);
+
         // --- 카메라 · 애니메이션 --- //
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;
         D3D11IMAGEVIEW_API HRESULT ActualSize() noexcept;

@@ -9,6 +9,7 @@
 #include "Camera.h"
 #include "Layer.h"
 #include "TexturePoolTypes.h"
+#include "ROITypes.h"
 
 #include <memory> // for std::unique_ptr
 #include <vector> // for std::vector
@@ -18,6 +19,8 @@
 namespace D3D11ImageView
 {
     class ImageLayer;
+    class ROILayer;
+    struct ROIData;
 
     // DLL 내부 렌더러다. 외부 프로그램은 ImageView를 통해 사용한다.
 	class Engine
@@ -47,6 +50,16 @@ namespace D3D11ImageView
         // 엔진과 같은 스레드에서, 레이어 콜백 밖에서 등록한다.
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
+
+        // --- ROI 목록 관리 ---
+        // 검증·복사가 완료된 데이터를 렌더 스레드에서 전달한다.
+        [[nodiscard]] HRESULT AddROI(ROIData&& data) noexcept;
+        [[nodiscard]] HRESULT UpdateROI(ROIData&& data) noexcept;
+        [[nodiscard]] HRESULT RemoveROI(ROIId id) noexcept;
+        [[nodiscard]] HRESULT ClearROIs() noexcept;
+        [[nodiscard]] HRESULT SetSelectedROI(ROIId id) noexcept;
+        [[nodiscard]] HRESULT GetSelectedROI(ROIId& id) const noexcept;
+        [[nodiscard]] HRESULT SelectROIAt(Point2D viewPoint, double dpiScale) noexcept;
 
         // 반환값이 true이면 애니메이션을 위해 다음 프레임도 필요
         [[nodiscard]] bool Update(double deltaSeconds) noexcept;
@@ -156,6 +169,9 @@ namespace D3D11ImageView
 
         // m_layers가 소유한 이미지 레이어를 가리키는 비소유 포인터
         ImageLayer* m_imageLayer = nullptr;
+
+        // m_layers가 소유한 ROI 레이어를 가리키는 비소유 포인터다.
+        ROILayer* m_roiLayer = nullptr;
 
         Camera m_camera;
         ZoomAnimation m_zoomAnimation;

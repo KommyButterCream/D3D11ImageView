@@ -7,6 +7,7 @@
 #include "PanVelocity.h"
 #include "UniqueHandle.h"
 #include "TexturePoolTypes.h"
+#include "ROIData.h"
 
 // --- Windows · Direct3D --- //
 #include <d3d11.h>    // for ID3D11Texture2D
@@ -63,6 +64,15 @@ namespace D3D11ImageView
         // --- 레이어 · 표시 --- //
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
+
+        // --- ROI 목록 관리 --- //
+        [[nodiscard]] HRESULT AddROI(const ROIInput& input);
+        [[nodiscard]] HRESULT UpdateROI(const ROIInput& input);
+        [[nodiscard]] HRESULT RemoveROI(ROIId id);
+        [[nodiscard]] HRESULT ClearROIs();
+        [[nodiscard]] HRESULT SetSelectedROI(ROIId id);
+        [[nodiscard]] HRESULT GetSelectedROI(ROIId& id);
+
         // --- 카메라 · 애니메이션 --- //
         HRESULT FitImage() noexcept;
         HRESULT ActualSize() noexcept;
@@ -99,6 +109,9 @@ namespace D3D11ImageView
 
             // 렌더 스레드가 기록하고, UI는 완료 신호 이후 읽는다.
             HRESULT m_result = E_PENDING;
+
+            // UI는 완료 이벤트를 받은 뒤 선택 조회 결과를 읽는다.
+            ROIId m_selectedROIId = InvalidROIId;
         };
 
         struct RenderCommand
@@ -124,7 +137,14 @@ namespace D3D11ImageView
                 ClearImage,
                 SetImageVisible,
                 ToggleImageVisible,
-                AddLayer
+                AddLayer,
+                AddROI,
+                UpdateROI,
+                RemoveROI,
+                ClearROIs,
+                SetSelectedROI,
+                GetSelectedROI,
+                SelectROIAt
             };
 
             Type type = Type::Resize;
@@ -137,7 +157,9 @@ namespace D3D11ImageView
             Point2D viewDelta{};
             Point2D velocity{};
             double factor = 1.0;
+            double m_dpiScale = 1.0;
             bool enabled = false;
+
 
             // 호출자의 원본 메모리와 독립적으로 이미지 데이터를 보관한다.
             std::vector<std::uint8_t> pixels;
@@ -170,6 +192,12 @@ namespace D3D11ImageView
 
             // 처리 전까지 명령이 레이어를 소유한다.
             std::unique_ptr<Layer> layer;
+
+            // 추가·교체 명령만 사용하며, 외부 꼭짓점 배열과 독립적이다.
+            std::unique_ptr<ROIData> m_roiData;
+
+            // 삭제하거나 선택할 ROI의 ID다.
+            ROIId m_roiId = InvalidROIId;
         };
 
     private:
@@ -199,7 +227,8 @@ namespace D3D11ImageView
 
         // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
-        HRESULT PostRenderCommandAndWait(RenderCommand command) noexcept;
+        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr) noexcept;
+        HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;
         void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
 
         HRESULT PostImageCommand(
@@ -244,7 +273,7 @@ namespace D3D11ImageView
         LRESULT OnSize();
         LRESULT OnDpiChangedAfterParent();
         LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
-        LRESULT OnLButtonDown();
+        LRESULT OnLButtonDown(LPARAM lParam);
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);
         LRESULT OnRButtonUp(LPARAM lParam);

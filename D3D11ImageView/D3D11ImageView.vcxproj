@@ -210,6 +210,7 @@
   <!-- 소스 헤더 위치는 유지하고 배포용 공개 헤더만 복사한다. -->
   <ItemGroup>
     <PublicHeader Include="ImageView.h" />
+    <PublicHeader Include="ROITypes.h" />
     <PublicHeader Include="Layer.h" />
     <PublicHeader Include="FrameContext.h" />
     <PublicHeader Include="Camera.h" />

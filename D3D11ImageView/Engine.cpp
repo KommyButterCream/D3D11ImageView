@@ -2,6 +2,8 @@
 #include "ImageLayer.h"
 #include "FrameContext.h"
 #include "OverlayLayer.h"
+#include "ROILayer.h"
+#include "ROIData.h"
 
 #include <memory>    // for std::unique_ptr, std::make_unique
 #include <new>       // for std::bad_alloc
@@ -311,6 +313,18 @@ namespace D3D11ImageView
 
         layers.push_back(std::move(overlayLayer));
 
+        auto roiLayer = std::make_unique<ROILayer>();
+
+        result = roiLayer->Initialize(*device.Get());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        ROILayer* roiLayerPointer = roiLayer.get();
+        layers.push_back(std::move(roiLayer));
+
         const HANDLE frameLatencyWaitableObject = swapChain2->GetFrameLatencyWaitableObject();
 
         if (frameLatencyWaitableObject == nullptr)
@@ -336,6 +350,7 @@ namespace D3D11ImageView
 
         m_layers = std::move(layers);
         m_imageLayer = imageLayerPointer;
+        m_roiLayer = roiLayerPointer;
 
         m_camera.SetViewSize(backBufferDescription.Width, backBufferDescription.Height);
 
@@ -353,6 +368,7 @@ namespace D3D11ImageView
         }
 
         m_imageLayer = nullptr;
+        m_roiLayer = nullptr;
 
         for (auto& layer : m_layers)
         {
@@ -466,6 +482,101 @@ namespace D3D11ImageView
         }
 
         return S_OK;
+    }
+
+    HRESULT Engine::AddROI(ROIData&& data) noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_roiLayer->AddROI(std::move(data));
+    }
+
+    HRESULT Engine::UpdateROI(ROIData&& data) noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_roiLayer->UpdateROI(std::move(data));
+    }
+
+    HRESULT Engine::RemoveROI(ROIId id) noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_roiLayer->RemoveROI(id);
+    }
+
+    HRESULT Engine::ClearROIs() noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        m_roiLayer->ClearROIs();
+
+        return S_OK;
+    }
+
+    HRESULT Engine::SetSelectedROI(ROIId id) noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_roiLayer->SetSelectedROI(id);
+    }
+
+    HRESULT Engine::GetSelectedROI(ROIId& id) const noexcept
+    {
+        id = InvalidROIId;
+
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        id = m_roiLayer->GetSelectedROI();
+
+        return S_OK;
+    }
+
+    HRESULT Engine::SelectROIAt(Point2D viewPoint, double dpiScale) noexcept
+    {
+        if (m_roiLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (!std::isfinite(viewPoint.m_x) ||
+            !std::isfinite(viewPoint.m_y) ||
+            !std::isfinite(dpiScale) ||
+            dpiScale <= 0.0)
+        {
+            return E_INVALIDARG;
+        }
+
+        ROIId selectedId = InvalidROIId;
+
+        // 이미지가 없으면 화면에 표시하지 않는 ROI도 선택하지 않는다.
+        if (HasImage())
+        {
+            selectedId = m_roiLayer->HitTest(
+                m_camera,
+                viewPoint,
+                dpiScale);
+        }
+
+        return m_roiLayer->SetSelectedROI(selectedId);
     }
 
     bool Engine::Update(double deltaSeconds) noexcept

@@ -1,4 +1,4 @@
-#include "ImageView_Impl.h"
+﻿#include "ImageView_Impl.h"
 
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <cstddef> // for std::size_t
@@ -282,6 +282,103 @@ namespace D3D11ImageView
         command.enabled = visible;
 
         return PostRenderCommand(std::move(command));
+    }
+
+    // --- ROI 목록 관리 --- //
+    HRESULT ImageView_Impl::PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (type != RenderCommand::Type::AddROI &&
+            type != RenderCommand::Type::UpdateROI)
+        {
+            return E_INVALIDARG;
+        }
+
+        try
+        {
+            RenderCommand command{};
+            command.type = type;
+            command.m_roiData = std::make_unique<ROIData>();
+
+            const HRESULT copyResult = CopyROIInput(input, *command.m_roiData);
+
+            if (FAILED(copyResult))
+            {
+                return copyResult;
+            }
+
+            return PostRenderCommandAndWait(std::move(command));
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
+    HRESULT ImageView_Impl::AddROI(const ROIInput& input)
+    {
+        return PostROICommand(RenderCommand::Type::AddROI, input);
+    }
+
+    HRESULT ImageView_Impl::UpdateROI(const ROIInput& input)
+    {
+        return PostROICommand(RenderCommand::Type::UpdateROI, input);
+    }
+
+    HRESULT ImageView_Impl::RemoveROI(ROIId id)
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (id == InvalidROIId)
+        {
+            return E_INVALIDARG;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::RemoveROI;
+        command.m_roiId = id;
+
+        return PostRenderCommandAndWait(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::ClearROIs()
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::ClearROIs;
+
+        return PostRenderCommandAndWait(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::SetSelectedROI(ROIId id)
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SetSelectedROI;
+        command.m_roiId = id;
+
+        return PostRenderCommandAndWait(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::GetSelectedROI(ROIId& id)
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::GetSelectedROI;
+
+        return PostRenderCommandAndWait(std::move(command), &id);
     }
 
     // --- 카메라 · 애니메이션 --- //

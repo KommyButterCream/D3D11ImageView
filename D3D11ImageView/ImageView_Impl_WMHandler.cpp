@@ -80,7 +80,7 @@ namespace D3D11ImageView
 		case WM_SIZE: return OnSize();
 		case WM_DPICHANGED_AFTERPARENT: return OnDpiChangedAfterParent();
 		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
-		case WM_LBUTTONDOWN: return OnLButtonDown();
+		case WM_LBUTTONDOWN: return OnLButtonDown(lParam);
 		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
 		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
 		case WM_RBUTTONUP: return OnRButtonUp(lParam);
@@ -231,12 +231,46 @@ namespace D3D11ImageView
 		return result;
 	}
 
-	LRESULT ImageView_Impl::OnLButtonDown()
-	{
-		SetFocus(m_window);
+    LRESULT ImageView_Impl::OnLButtonDown(LPARAM lParam)
+    {
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		return 0;
-	}
+        SetFocus(m_window);
+
+        // 포커스 변경 중 동기 메시지가 처리될 수 있으므로 다시 확인한다.
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
+
+        const UINT dpi = GetDpiForWindow(m_window);
+        if (dpi == 0)
+        {
+            m_lastResult = E_FAIL;
+
+            return 0;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SelectROIAt;
+        command.viewPoint =
+        {
+            static_cast<double>(GET_X_LPARAM(lParam)),
+            static_cast<double>(GET_Y_LPARAM(lParam))
+        };
+        command.m_dpiScale = static_cast<double>(dpi) / 96.0;
+
+        const HRESULT result = PostRenderCommand(std::move(command));
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
+
+        return 0;
+    }
 
 	LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
 	{

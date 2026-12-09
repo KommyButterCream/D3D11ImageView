@@ -203,8 +203,13 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageView_Impl::PostRenderCommandAndWait(RenderCommand command) noexcept
+    HRESULT ImageView_Impl::PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId) noexcept
     {
+        if (selectedROIId != nullptr)
+        {
+            *selectedROIId = InvalidROIId;
+        }
+
         const HRESULT readyResult = CheckReady();
 
         if (FAILED(readyResult))
@@ -264,6 +269,12 @@ namespace D3D11ImageView
             if (status == WAIT_OBJECT_0)
             {
                 result = completion->m_result;
+
+                if (SUCCEEDED(result) && selectedROIId != nullptr)
+                {
+                    *selectedROIId = completion->m_selectedROIId;
+                }
+
                 break;
             }
 
@@ -480,6 +491,82 @@ namespace D3D11ImageView
 
                 case RenderCommand::Type::AddLayer:
                     result = m_engine.AddLayer(std::move(command.layer));
+                    break;
+
+                case RenderCommand::Type::AddROI:
+                case RenderCommand::Type::UpdateROI:
+                {
+                    HRESULT roiResult = E_INVALIDARG;
+
+                    if (command.m_roiData)
+                    {
+                        if (command.type == RenderCommand::Type::AddROI)
+                        {
+                            roiResult = m_engine.AddROI(std::move(*command.m_roiData));
+                        }
+                        else
+                        {
+                            roiResult = m_engine.UpdateROI(std::move(*command.m_roiData));
+                        }
+                    }
+
+                    // 성공하면 이동 후 남은 객체를, 실패하면 입력 데이터를 정리한다.
+                    command.m_roiData.reset();
+
+                    CompleteRenderCommand(command, roiResult);
+
+                    // 요청 실패는 호출자에게 반환하고 렌더 루프는 유지한다.
+                    result = S_OK;
+                    break;
+                }
+
+                case RenderCommand::Type::RemoveROI:
+                {
+                    const HRESULT roiResult = m_engine.RemoveROI(command.m_roiId);
+
+                    CompleteRenderCommand(command, roiResult);
+
+                    result = S_OK;
+                    break;
+                }
+
+                case RenderCommand::Type::ClearROIs:
+                {
+                    const HRESULT roiResult = m_engine.ClearROIs();
+
+                    CompleteRenderCommand(command, roiResult);
+
+                    result = S_OK;
+                    break;
+                }
+
+                case RenderCommand::Type::SetSelectedROI:
+                {
+                    const HRESULT roiResult = m_engine.SetSelectedROI(command.m_roiId);
+
+                    CompleteRenderCommand(command, roiResult);
+
+                    result = S_OK;
+                    break;
+                }
+
+                case RenderCommand::Type::GetSelectedROI:
+                {
+                    HRESULT roiResult = E_INVALIDARG;
+
+                    if (command.completion)
+                    {
+                        roiResult = m_engine.GetSelectedROI(command.completion->m_selectedROIId);
+                    }
+
+                    CompleteRenderCommand(command, roiResult);
+
+                    result = S_OK;
+                    break;
+                }
+
+                case RenderCommand::Type::SelectROIAt:
+                    result = m_engine.SelectROIAt(command.viewPoint, command.m_dpiScale);
                     break;
 
                 default:

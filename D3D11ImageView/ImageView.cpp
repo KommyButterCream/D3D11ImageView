@@ -101,6 +101,37 @@ namespace D3D11ImageView
         return m_impl->SetImageVisible(visible);
     }
 
+    // --- ROI 목록 관리 --- //
+    HRESULT ImageView::AddROI(const ROIInput& input)
+    {
+        return m_impl->AddROI(input);
+    }
+
+    HRESULT ImageView::UpdateROI(const ROIInput& input)
+    {
+        return m_impl->UpdateROI(input);
+    }
+
+    HRESULT ImageView::RemoveROI(ROIId id)
+    {
+        return m_impl->RemoveROI(id);
+    }
+
+    HRESULT ImageView::ClearROIs()
+    {
+        return m_impl->ClearROIs();
+    }
+
+    HRESULT ImageView::SetSelectedROI(ROIId id)
+    {
+        return m_impl->SetSelectedROI(id);
+    }
+
+    HRESULT ImageView::GetSelectedROI(ROIId& id)
+    {
+        return m_impl->GetSelectedROI(id);
+    }
+
     // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView::FitImage() noexcept
     {
