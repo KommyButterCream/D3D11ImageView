@@ -167,6 +167,7 @@
     <ClCompile Include="OverlayLayer.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />
+    <ClCompile Include="TileCache_Parallel.cpp" />
     <ClCompile Include="TileCache_Worker.cpp" />
   </ItemGroup>
   <ItemGroup>

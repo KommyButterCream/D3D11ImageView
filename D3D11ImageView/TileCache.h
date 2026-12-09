@@ -7,7 +7,7 @@
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <vector>  // for std::vector
 #include <span> // for std::span
-#include <memory> // for std::shared_ptr
+#include <memory> // for std::shared_ptr, std::unique_ptr
 #include <condition_variable> // for std::condition_variable_any
 #include <mutex>              // for std::mutex
 #include <optional>           // for std::optional
@@ -81,8 +81,6 @@ namespace D3D11ImageView
 		TileCache() = default;
 		~TileCache() noexcept;
 
-		void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
-
 		HRESULT SetImage(
 			std::uint32_t width,
 			std::uint32_t height,
@@ -100,9 +98,6 @@ namespace D3D11ImageView
 
 		// 목표 단계부터 원본 방향으로 찾는다. CPU 픽셀이 준비된 단계만 선택한다.
 		[[nodiscard]] bool TryGetReadyLod(std::uint32_t targetLevel, std::uint32_t& readyLevel) const noexcept;
-
-		// 동기 사전 생성과 내부 검증용이다. 제품 렌더링은 RequestLod만 사용한다.
-		[[nodiscard]] HRESULT EnsureLod(std::uint32_t level);
 
 		// 비동기 생성 요청을 접수한다. 완료 여부를 반환하는 함수는 아니다.
 		[[nodiscard]] HRESULT RequestLod(std::uint32_t targetLevel) noexcept;
@@ -254,6 +249,36 @@ namespace D3D11ImageView
 			SharedLodImage m_image;
 		};
 
+		// 계산 스레드 하나에 배정할 입력, 출력과 행 구간
+		struct LodRowTask
+		{
+			const LodImage* m_source = nullptr;
+			LodImage* m_destination = nullptr;
+
+			std::uint32_t m_firstRow = 0;
+			std::uint32_t m_endRow = 0;
+
+			std::stop_token m_cancelToken;
+		};
+
+		// 계산 스레드 한 개의 대기 상태와 수명을 보관
+		struct LodRowWorker
+		{
+			std::mutex m_mutex;
+			std::condition_variable_any m_condition;
+			std::condition_variable_any m_doneCondition;
+
+			LodRowTask m_task{};
+			bool m_hasWork = false;
+			bool m_finished = true;
+			HRESULT m_result = S_OK;
+
+			// 종료된 계산 스레드에 새 작업을 배정하지 않도록 한다.
+			bool m_exited = false;
+
+			std::jthread m_thread;
+		};
+
 		struct TileEntry
 		{
 			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
@@ -274,7 +299,6 @@ namespace D3D11ImageView
 		// 렌더 스레드에서 호출하며, 새 생성 작업이 필요할 때만 요청을 구성한다.
 		[[nodiscard]] bool TryCreateLodBuildRequest(std::uint32_t targetLevel, LodBuildRequest& request) const noexcept;
 
-		// 시작과 종료는 TileCache를 소유한 렌더 스레드에서 호출한다.
 		[[nodiscard]] HRESULT StartLodWorker() noexcept;
 		void StopLodWorker() noexcept;
 
@@ -292,16 +316,44 @@ namespace D3D11ImageView
 		void NotifyLodCompletion() noexcept;
 
 		// 요청의 입력 이미지에서 바로 다음 LOD 한 단계만 생성한다.
-		[[nodiscard]] static LodBuildResult BuildLodStep(const LodBuildRequest& request, std::stop_token stopToken) noexcept;
+		[[nodiscard]] LodBuildResult BuildLodStep(const LodBuildRequest& request, std::stop_token stopToken) noexcept;
 
-		// 입력 픽셀은 호출 중에만 빌리고, 성공했을 때만 output을 교체한다.
-		[[nodiscard]] static HRESULT BuildNextLod(
+		// 입력을 검사하고 다음 LOD의 출력 버퍼를 확보한다.
+		// 픽셀 계산은 수행하지 않으며 성공했을 때만 output을 교체한다.
+		[[nodiscard]] static HRESULT PrepareNextLod(
 			const LodSize& sourceSize,
 			std::uint32_t sourceStride,
 			std::span<const std::uint8_t> sourcePixels,
 			DXGI_FORMAT format,
 			LodImage& output,
-			std::stop_token stopToken = {});
+			std::stop_token stopToken) noexcept;
+
+
+		// 검사가 끝난 입력과 미리 확보한 출력 버퍼로 지정된 행만 계산한다.
+		// endRow는 포함하지 않으며, 호출 중 버퍼의 크기와 수명은 유지해야 한다.
+		[[nodiscard]] static HRESULT BuildLodRows(
+			const LodSize& sourceSize,
+			std::uint32_t sourceStride,
+			std::span<const std::uint8_t> sourcePixels,
+			LodImage& destination,
+			std::uint32_t firstRow,
+			std::uint32_t endRow,
+			std::stop_token stopToken) noexcept;
+
+        // 단계별 입력 픽셀 수와 형식으로 계산 참여 수를 고른다.
+        [[nodiscard]] static std::uint32_t SelectLodWorkerCount(
+            LodSize sourceSize, DXGI_FORMAT format, unsigned int hardwareThreads) noexcept;
+
+		// --- LOD 계산 전담 스레드 --- //
+		[[nodiscard]] HRESULT StartLodRowWorkers(std::uint32_t count) noexcept;
+		void StopLodRowWorkers() noexcept;
+		[[nodiscard]] HRESULT WaitForLodRows(std::uint32_t count) noexcept;
+		[[nodiscard]] HRESULT RunLodRows(
+			const LodImage& source,
+			LodImage& destination,
+			std::uint32_t workerCount,
+			std::stop_token stopToken) noexcept;
+		void LodRowWorkerMain(LodRowWorker& worker, std::stop_token stopToken) noexcept;
 
 	private:
 		// 렌더 스레드에서만 변경한다. 작업 요청에는 현재 값을 복사해서 전달한다.
@@ -357,6 +409,9 @@ namespace D3D11ImageView
 
         // 완료 목록에 결과를 전달하지 못한 작업 스레드 자체의 오류다.
         std::atomic<HRESULT> m_workerError{S_OK};
+
+		// unique_ptr로 보관하여 vector가 재할당되어도 작업자 주소를 유지한다.
+		std::vector<std::unique_ptr<LodRowWorker>> m_lodRowWorkers;
 
 		// 역순 소멸 시 공유 상태보다 먼저 종료되도록 마지막에 선언
 		std::jthread m_lodWorker;

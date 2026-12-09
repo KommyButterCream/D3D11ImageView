@@ -14,22 +14,7 @@
 
 namespace D3D11ImageView
 {
-    void TileCache::SetImageSize(std::uint32_t width, std::uint32_t height) noexcept
-    {
-        // 크기만 설정하는 경우 이전 원본 픽셀은 유지하지 않는다.
-        ClearImage();
 
-        if (width == 0 || height == 0)
-        {
-            m_imageWidth = 0;
-            m_imageHeight = 0;
-
-            return;
-        }
-
-        m_imageWidth = width;
-        m_imageHeight = height;
-    }
 
     HRESULT TileCache::SetImage(
         std::uint32_t width,
@@ -265,51 +250,7 @@ namespace D3D11ImageView
         return true;
     }
 
-    HRESULT TileCache::EnsureLod(std::uint32_t level)
-    {
-        // 크기만 설정된 상태에는 축소에 사용할 원본 픽셀이 없다.
-        if (!HasImage() || level >= GetLodCount())
-        {
-            return E_INVALIDARG;
-        }
 
-        try
-        {
-            LodBuildRequest request{};
-            if (!TryCreateLodBuildRequest(level, request))
-            {
-                return S_OK;
-            }
-            for (std::uint32_t nextLevel = request.m_sourceLevel + 1; nextLevel <= level; ++nextLevel)
-            {
-                const auto& source = *request.m_source;
-                LodImage next{};
-                const HRESULT result = BuildNextLod(source.m_size, source.m_stride,
-                    source.m_pixels, source.m_format, next);
-                if (FAILED(result))
-                {
-                    return result;
-                }
-                auto image = std::make_shared<const LodImage>(std::move(next));
-                if (m_lodImages.size() < nextLevel)
-                {
-                    m_lodImages.resize(nextLevel);
-                }
-                m_lodImages[nextLevel - 1] = image;
-                request.m_source = std::move(image);
-            }
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
-
-        return S_OK;
-    }
 
     bool TileCache::TryGetTileRegion(TileIndex index, TileRegion& region) const noexcept
     {
@@ -808,13 +749,13 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT TileCache::BuildNextLod(
+    HRESULT TileCache::PrepareNextLod(
         const LodSize& sourceSize,
         std::uint32_t sourceStride,
         std::span<const std::uint8_t> sourcePixels,
         DXGI_FORMAT format,
         LodImage& output,
-        std::stop_token stopToken)
+        std::stop_token stopToken) noexcept
     {
         if (sourceSize.m_width == 0 || sourceSize.m_height == 0)
         {
@@ -893,9 +834,40 @@ namespace D3D11ImageView
             return E_FAIL;
         }
 
-        if (format == DXGI_FORMAT_R8_UNORM)
+        if (stopToken.stop_requested())
         {
-            for (std::uint32_t y = 0; y < next.m_size.m_height; ++y)
+            return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        }
+
+        output = std::move(next);
+
+        return S_OK;
+    }
+
+
+
+    HRESULT TileCache::BuildLodRows(
+        const LodSize& sourceSize,
+        std::uint32_t sourceStride,
+        std::span<const std::uint8_t> sourcePixels,
+        LodImage& destination,
+        std::uint32_t firstRow,
+        std::uint32_t endRow,
+        std::stop_token stopToken) noexcept
+    {
+        if (firstRow > endRow || endRow > destination.m_size.m_height)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (stopToken.stop_requested())
+        {
+            return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        }
+
+        if (destination.m_format == DXGI_FORMAT_R8_UNORM)
+        {
+            for (std::uint32_t y = firstRow; y < endRow; ++y)
             {
                 if (stopToken.stop_requested())
                 {
@@ -907,9 +879,9 @@ namespace D3D11ImageView
                 // 마지막 행이 홀수로 남으면 존재하는 한 행만 사용한다.
                 const std::uint32_t rows = (std::min)(2u, sourceSize.m_height - sourceY);
 
-                auto* destinationRow = next.m_pixels.data() + static_cast<std::size_t>(y) * next.m_stride;
+                auto* destinationRow = destination.m_pixels.data() + static_cast<std::size_t>(y) * destination.m_stride;
 
-                for (std::uint32_t x = 0; x < next.m_size.m_width; ++x)
+                for (std::uint32_t x = 0; x < destination.m_size.m_width; ++x)
                 {
                     const std::uint32_t sourceX = x * 2;
                     const std::uint32_t columns = (std::min)(2u, sourceSize.m_width - sourceX);
@@ -935,14 +907,12 @@ namespace D3D11ImageView
                 }
             }
 
-            output = std::move(next);
-
             return S_OK;
         }
         else
         {
             // Gray8은 위에서 반환했으므로 여기서는 straight alpha BGRA8을 처리한다.
-            for (std::uint32_t y = 0; y < next.m_size.m_height; ++y)
+            for (std::uint32_t y = firstRow; y < endRow; ++y)
             {
                 if (stopToken.stop_requested())
                 {
@@ -952,9 +922,9 @@ namespace D3D11ImageView
                 const std::uint32_t sourceY = y * 2;
                 const std::uint32_t rows = (std::min)(2u, sourceSize.m_height - sourceY);
 
-                auto* destinationRow = next.m_pixels.data() + static_cast<std::size_t>(y) * next.m_stride;
+                auto* destinationRow = destination.m_pixels.data() + static_cast<std::size_t>(y) * destination.m_stride;
 
-                for (std::uint32_t x = 0; x < next.m_size.m_width; ++x)
+                for (std::uint32_t x = 0; x < destination.m_size.m_width; ++x)
                 {
                     const std::uint32_t sourceX = x * 2;
                     const std::uint32_t columns = (std::min)(2u, sourceSize.m_width - sourceX);
@@ -987,27 +957,25 @@ namespace D3D11ImageView
                     const std::uint32_t sampleCount = rows * columns;
                     const std::uint32_t averagedAlpha = (alphaSum + sampleCount / 2) / sampleCount;
 
-                    auto* destination = destinationRow + static_cast<std::size_t>(x) * 4;
+                    auto* destinationPixel = destinationRow + static_cast<std::size_t>(x) * 4;
 
                     // 반올림 후 완전히 투명해지는 경우에도 숨은 색상을 남기지 않는다.
                     if (averagedAlpha == 0)
                     {
-                        destination[0] = 0;
-                        destination[1] = 0;
-                        destination[2] = 0;
-                        destination[3] = 0;
+                        destinationPixel[0] = 0;
+                        destinationPixel[1] = 0;
+                        destinationPixel[2] = 0;
+                        destinationPixel[3] = 0;
                     }
                     else
                     {
-                        destination[0] = static_cast<std::uint8_t>((blueSum + alphaSum / 2) / alphaSum);
-                        destination[1] = static_cast<std::uint8_t>((greenSum + alphaSum / 2) / alphaSum);
-                        destination[2] = static_cast<std::uint8_t>((redSum + alphaSum / 2) / alphaSum);
-                        destination[3] = static_cast<std::uint8_t>(averagedAlpha);
+                        destinationPixel[0] = static_cast<std::uint8_t>((blueSum + alphaSum / 2) / alphaSum);
+                        destinationPixel[1] = static_cast<std::uint8_t>((greenSum + alphaSum / 2) / alphaSum);
+                        destinationPixel[2] = static_cast<std::uint8_t>((redSum + alphaSum / 2) / alphaSum);
+                        destinationPixel[3] = static_cast<std::uint8_t>(averagedAlpha);
                     }
                 }
             }
-
-            output = std::move(next);
 
             return S_OK;
         }

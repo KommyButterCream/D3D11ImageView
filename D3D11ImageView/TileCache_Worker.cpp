@@ -2,10 +2,10 @@
 
 #include <Windows.h> // for SetEvent, GetLastError, HRESULT_FROM_WIN32
 
-#include <mutex>      // for std::lock_guard, std::unique_lock
+#include <mutex>      // for std::lock_guard, std::unique_lock, std::mutex
 #include <new>        // for std::bad_alloc
 #include <stop_token> // for std::stop_token, std::stop_source, std::stop_callback, std::nostopstate
-#include <thread>     // for std::jthread
+#include <thread>     // for std::jthread, std::thread
 #include <utility> // for std::move
 #include <memory> // for std::make_shared
 #include <vector> // for std::vector
@@ -222,11 +222,14 @@ namespace D3D11ImageView
             m_lodWorker.join();
         }
 
+        StopLodRowWorkers();
+
         std::lock_guard<std::mutex> lock(m_workerMutex);
 
         m_pendingLodRequest.reset();
         m_activeLodGeneration = 0;
         m_activeLodTargetLevel = 0;
+        m_activeLodStopSource = std::stop_source{std::nostopstate};
         m_completedLods.clear();
     }
 
@@ -401,7 +404,7 @@ namespace D3D11ImageView
     {
         request = {};
 
-        std::unique_lock lock(m_workerMutex);
+        std::unique_lock<std::mutex> lock(m_workerMutex);
 
         const bool hasRequest = m_workerCondition.wait(
             lock,
@@ -457,13 +460,22 @@ namespace D3D11ImageView
             const auto& source = *request.m_source;
             LodImage next{};
 
-            result.m_result = BuildNextLod(
+            result.m_result = PrepareNextLod(
                 source.m_size,
                 source.m_stride,
                 source.m_pixels,
                 source.m_format,
                 next,
                 stopToken);
+
+            if (FAILED(result.m_result))
+            {
+                return result;
+            }
+
+            const auto workerCount = SelectLodWorkerCount(
+                source.m_size, source.m_format, std::thread::hardware_concurrency());
+            result.m_result = RunLodRows(source, next, workerCount, stopToken);
 
             if (FAILED(result.m_result))
             {
