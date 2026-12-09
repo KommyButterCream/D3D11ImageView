@@ -663,6 +663,11 @@ namespace D3D11ImageView
             m_engine.SetPanInertiaEnabled(m_panInertiaEnabled);
 
             result = m_engine.Initialize(window);
+
+            if (SUCCEEDED(result))
+            {
+                result = m_engine.SetLodWakeEvent(m_renderWakeEvent);
+            }
         }
         catch (const std::bad_alloc&)
         {
@@ -706,6 +711,22 @@ namespace D3D11ImageView
 
         while (!stopToken.stop_requested())
         {
+            bool lodChanged = false;
+            result = m_engine.CollectLodResults(lodChanged);
+
+            if (FAILED(result))
+            {
+                m_asyncResult.store(result);
+
+                break;
+            }
+
+            if (lodChanged)
+            {
+                // 새 축소본을 사용할 수 있으므로 화면 갱신을 요청한다.
+                renderRequested = true;
+            }
+
             DWORD waitMilliseconds = INFINITE;
 
             RECT bounds{};
@@ -866,7 +887,9 @@ namespace D3D11ImageView
             }
 
             clockRunning = animate;
-            renderRequested = animate;
+
+            // 애니메이션이 끝났어도 미완료 타일이 있으면 다음 프레임을 그린다.
+            renderRequested = animate || m_engine.HasPendingTileUploads();
         }
 
         {

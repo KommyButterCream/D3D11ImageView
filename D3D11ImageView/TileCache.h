@@ -1,11 +1,19 @@
 ﻿#pragma once
 
+#include <Windows.h> // for HANDLE
 #include <d3d11.h> // for HRESULT, DXGI_FORMAT, DXGI_FORMAT_UNKNOWN, ID3D11Device, ID3D11ShaderResourceView
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
-#include <cstdint> // for std::uint8_t, std::uint32_t
+#include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <vector>  // for std::vector
 #include <span> // for std::span
+#include <memory> // for std::shared_ptr
+#include <condition_variable> // for std::condition_variable_any
+#include <mutex>              // for std::mutex
+#include <optional>           // for std::optional
+#include <atomic> // for std::atomic
+#include <thread>             // for std::jthread
+#include <stop_token> // for std::stop_token, std::stop_source, std::nostopstate
 
 namespace D3D11ImageView
 {
@@ -70,6 +78,9 @@ namespace D3D11ImageView
 		};
 
 	public:
+		TileCache() = default;
+		~TileCache() noexcept;
+
 		void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
 
 		HRESULT SetImage(
@@ -87,8 +98,20 @@ namespace D3D11ImageView
 		// LOD 0은 원본이다. 잘못된 단계이면 크기를 비우고 false를 반환한다.
 		[[nodiscard]] bool TryGetLodSize(std::uint32_t level, LodSize& size) const noexcept;
 
-		// 요청한 단계까지 순서대로 생성한다. 이미 생성한 단계는 재사용한다.
+		// 목표 단계부터 원본 방향으로 찾는다. CPU 픽셀이 준비된 단계만 선택한다.
+		[[nodiscard]] bool TryGetReadyLod(std::uint32_t targetLevel, std::uint32_t& readyLevel) const noexcept;
+
+		// 동기 사전 생성과 내부 검증용이다. 제품 렌더링은 RequestLod만 사용한다.
 		[[nodiscard]] HRESULT EnsureLod(std::uint32_t level);
+
+		// 비동기 생성 요청을 접수한다. 완료 여부를 반환하는 함수는 아니다.
+		[[nodiscard]] HRESULT RequestLod(std::uint32_t targetLevel) noexcept;
+
+		// 렌더 스레드에서 완료 결과를 수령한다. 새 축소본을 반영하면 changed가 true다.
+		[[nodiscard]] HRESULT CollectLodResults(bool& changed) noexcept;
+
+		// 작업 스레드 시작 전에 설정한다. 이벤트 소유권은 호출자에게 있다.
+		[[nodiscard]] HRESULT SetLodWakeEvent(HANDLE wakeEvent) noexcept;
 
 		[[nodiscard]] bool TryGetTileRegion(TileIndex index, TileRegion& region) const noexcept;
 
@@ -106,8 +129,26 @@ namespace D3D11ImageView
 			TileRange& range,
 			std::uint32_t level = 0) const noexcept;
 
+		// GPU 자원을 생성하지 않는다. 반환된 SRV의 소유권은 캐시에 있다.
+        void BeginFrame() noexcept;
+
+        // 이번 프레임에 사용한 타일은 보호하고 오래된 타일부터 정리한다.
+        void TrimGpuCache() noexcept;
+        void ProtectGpuLod(std::uint32_t level) noexcept;
+
+        // 원본은 별도로 유지한다. 캐시가 소유한 CPU 축소본의 용량을 집계한다.
+        [[nodiscard]] std::uint64_t GetCpuLodBytes() const noexcept;
+        [[nodiscard]] std::uint64_t GetOriginalImageBytes() const noexcept;
+        void SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept { m_cpuLodBudgetBytes = bytes; }
+        [[nodiscard]] std::uint64_t GetCpuLodBudgetBytes() const noexcept { return m_cpuLodBudgetBytes; }
+        void TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel,
+            std::uint32_t fallbackLevel = 0) noexcept;
+
+
+        [[nodiscard]] bool TryGetCachedTile(TileIndex index, ID3D11ShaderResourceView*& imageView) noexcept;
+
 		// device는 이 TileCache를 소유한 ImageLayer의 장치를 사용한다.
-		// 반환된 SRV는 캐시가 소유하며 호출자는 Release하지 않는다.
+		// 반환된 SRV는 빌린 포인터다. 캐시 정리나 이미지 변경 후 보관해 사용하지 않는다.
 		[[nodiscard]] HRESULT GetOrCreateTile(
 			ID3D11Device& device,
 			TileIndex index,
@@ -115,7 +156,7 @@ namespace D3D11ImageView
 
 		[[nodiscard]] bool HasImage() const noexcept
 		{
-			return !m_pixels.empty();
+			return m_originalImage && !m_originalImage->m_pixels.empty();
 		}
 
 		[[nodiscard]] std::uint32_t GetImageWidth() const noexcept
@@ -126,6 +167,21 @@ namespace D3D11ImageView
 		[[nodiscard]] std::uint32_t GetImageHeight() const noexcept
 		{
 			return m_imageHeight;
+		}
+
+		[[nodiscard]] std::uint64_t GetGpuTileBytes() const noexcept
+		{
+			return m_gpuTileBytes;
+		}
+
+		void SetGpuTileBudgetBytes(std::uint64_t budgetBytes) noexcept
+		{
+			m_gpuTileBudgetBytes = budgetBytes;
+		}
+
+		[[nodiscard]] std::uint64_t GetGpuTileBudgetBytes() const noexcept
+		{
+			return m_gpuTileBudgetBytes;
 		}
 
 		// 이미지를 표현하기 위해 필요한 Tile-X 수량
@@ -167,11 +223,76 @@ namespace D3D11ImageView
 		{
 			LodSize m_size{};
 			std::uint32_t m_stride = 0;
+			DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
 			std::vector<std::uint8_t> m_pixels;
 		};
 
-		// 슬롯 위치가 타일 번호를 나타내며, 빈 SRV는 아직 생성하지 않은 타일이다.
-		using TileSlots = std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>>;
+		// 공유한 뒤에는 변경하지 않으며 마지막 사용자가 놓을 때 해제한다.
+		using SharedLodImage = std::shared_ptr<const LodImage>;
+
+		// 요청 시점의 이미지와 목표 단계를 작업 스레드에 전달
+		struct LodBuildRequest
+		{
+			std::uint64_t m_imageGeneration = 0;
+
+			std::uint32_t m_sourceLevel = 0;
+			std::uint32_t m_targetLevel = 0;
+
+			SharedLodImage m_source;
+
+			// 작업 스레드가 요청을 가져갈 때 연결하는 작업별 취소 토큰이다.
+			std::stop_token m_cancelToken;
+		};
+
+		// LOD 한 단계의 생성 결과를 렌더 스레드에 전달
+		struct LodBuildResult
+		{
+			std::uint64_t m_imageGeneration = 0;
+			std::uint32_t m_level = 0;
+
+			HRESULT m_result = E_PENDING;
+			SharedLodImage m_image;
+		};
+
+		struct TileEntry
+		{
+			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
+
+			// 경계 보간용 픽셀을 포함한 텍스처 데이터 크기다.
+			std::uint64_t m_byteSize = 0;
+
+			// 마지막으로 사용한 프레임 번호다. 아직 기록하지 않았으면 0이다.
+			std::uint64_t m_lastUsedFrame = 0;
+		};
+
+		// 슬롯 위치가 타일 번호를 나타낸다.
+		using TileSlots = std::vector<TileEntry>;
+
+		// 이미지 변경에 앞서 이전 결과를 무효화하고 LOD 작업을 취소한다.
+		void BeginImageChange() noexcept;
+
+		// 렌더 스레드에서 호출하며, 새 생성 작업이 필요할 때만 요청을 구성한다.
+		[[nodiscard]] bool TryCreateLodBuildRequest(std::uint32_t targetLevel, LodBuildRequest& request) const noexcept;
+
+		// 시작과 종료는 TileCache를 소유한 렌더 스레드에서 호출한다.
+		[[nodiscard]] HRESULT StartLodWorker() noexcept;
+		void StopLodWorker() noexcept;
+
+		// 렌더 스레드에서 현재 작업을 취소하고 대기 요청과 결과를 비운다.
+		void CancelLodWork() noexcept;
+
+		// 새로운 Target LOD 에 불필요한 작업만 취소하고 완성된 결과는 유지한다.
+		void CancelUnneededLodWork(std::uint32_t targetLevel) noexcept;
+
+		void LodWorkerMain(std::stop_token stopToken) noexcept;
+
+		// 작업 스레드에서 호출한다. 종료 요청이면 false를 반환한다.
+		[[nodiscard]] bool WaitForLodRequest(std::stop_token stopToken, LodBuildRequest& request);
+
+		void NotifyLodCompletion() noexcept;
+
+		// 요청의 입력 이미지에서 바로 다음 LOD 한 단계만 생성한다.
+		[[nodiscard]] static LodBuildResult BuildLodStep(const LodBuildRequest& request, std::stop_token stopToken) noexcept;
 
 		// 입력 픽셀은 호출 중에만 빌리고, 성공했을 때만 output을 교체한다.
 		[[nodiscard]] static HRESULT BuildNextLod(
@@ -179,25 +300,65 @@ namespace D3D11ImageView
 			std::uint32_t sourceStride,
 			std::span<const std::uint8_t> sourcePixels,
 			DXGI_FORMAT format,
-			LodImage& output);
+			LodImage& output,
+			std::stop_token stopToken = {});
 
 	private:
+		// 렌더 스레드에서만 변경한다. 작업 요청에는 현재 값을 복사해서 전달한다.
+		std::uint64_t m_imageGeneration = 0;
 		std::uint32_t m_imageWidth = 0;
 		std::uint32_t m_imageHeight = 0;
-		std::uint32_t m_imageStride = 0;
 
 		DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
 
-		// 렌더 명령 처리 후에도 타일 생성에 사용할 원본 픽셀을 소유한다.
-		std::vector<std::uint8_t> m_pixels;
+		// 작업 요청이 참조하는 동안에는 이미지 교체 후에도 원본이 유지된다.
+		SharedLodImage m_originalImage;
 
-		// LOD 0은 m_pixels에 보관한다. 이 목록의 인덱스 0은 LOD 1이다.
-		std::vector<LodImage> m_lodImages;
+		// LOD 0은 m_originalImage에 보관한다. 이 목록의 인덱스 0은 LOD 1이다.
+		std::vector<SharedLodImage> m_lodImages;
+        std::vector<std::uint64_t> m_lodLastUsed;
+        std::uint64_t m_cpuLodBudgetBytes = 256ull * 1024ull * 1024ull;
 
 		// 해당 LOD를 처음 사용할 때 슬롯만 확보한다. GPU 자원은 필요한 타일만 만든다.
 		std::vector<TileSlots> m_tilesByLod;
 
+		// 캐시된 텍스처의 픽셀 데이터 크기 합계다. 실제 VRAM 할당량과는 다를 수 있다.
+		std::uint64_t m_gpuTileBytes = 0;
+
+        // 화면 복사본이 아니라 렌더링 호출의 순번이다.
+        std::uint64_t m_currentFrame = 0;
+
+		// GPU 타일 픽셀 데이터 기준 보관 예산이다. 기본값은 256 MiB다.
+		std::uint64_t m_gpuTileBudgetBytes = 256ull * 1024ull * 1024ull;
+
 		// 첫 GPU 타일 생성에 성공한 장치를 보관해 장치 혼용을 막는다.
 		Microsoft::WRL::ComPtr<ID3D11Device> m_tileDevice;
+
+		// --- CPU LOD 작업 스레드 관련 --- //
+		// 두 스레드 사이의 요청, 결과 전달 보호
+		std::mutex m_workerMutex;
+		std::condition_variable_any m_workerCondition;
+
+		// 아직 작업 스레드가 가져가지 않은 최신 요청
+		std::optional<LodBuildRequest> m_pendingLodRequest;
+
+		// m_workerMutex로 보호한다. 세대 번호 0은 실행 중인 작업이 없다는 뜻이다.
+		std::uint64_t m_activeLodGeneration = 0;
+		std::uint32_t m_activeLodTargetLevel = 0;
+
+		// m_workerMutex로 보호한다. 실행할 작업을 가져올 때 새 취소 상태를 만든다.
+		std::stop_source m_activeLodStopSource{ std::nostopstate };
+
+		// 작업 스레드가 완성하고 렌더 스레드가 수령할 결과
+		std::vector<LodBuildResult> m_completedLods;
+
+		// 빌린 핸들이다. 작업 스레드가 종료될 때까지 호출자가 유지해야 한다.
+		HANDLE m_lodWakeEvent = nullptr;
+
+        // 완료 목록에 결과를 전달하지 못한 작업 스레드 자체의 오류다.
+        std::atomic<HRESULT> m_workerError{S_OK};
+
+		// 역순 소멸 시 공유 상태보다 먼저 종료되도록 마지막에 선언
+		std::jthread m_lodWorker;
 	};
 }

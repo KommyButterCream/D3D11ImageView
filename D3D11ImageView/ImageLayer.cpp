@@ -15,6 +15,7 @@
 #include <new> // for std::bad_alloc
 #include <vector> // for std::vector
 #include <cmath> // for std::isfinite, std::ldexp
+#include <chrono> // for std::chrono::steady_clock, std::chrono::milliseconds
 
 #pragma comment(lib, "D3DCompiler.lib")
 #pragma comment(lib, "OneCore.lib")
@@ -343,8 +344,20 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    HRESULT ImageLayer::SetLodWakeEvent(HANDLE wakeEvent) noexcept
+    {
+        return m_tileCache.SetLodWakeEvent(wakeEvent);
+    }
+
+    HRESULT ImageLayer::CollectLodResults(bool& changed) noexcept
+    {
+        return m_tileCache.CollectLodResults(changed);
+    }
+
     HRESULT ImageLayer::Render(const FrameContext& frameContext)
     {
+        m_hasPendingTileUploads = false;
+
         if (!m_device || !m_vertexShader ||
             !m_pixelShader || !m_grayPixelShader ||
             !m_vertexBuffer || !m_inputLayout ||
@@ -478,98 +491,195 @@ namespace D3D11ImageView
 
         if (m_tileCache.HasImage())
         {
-            const std::uint32_t level = SelectLod(camera.GetZoom());
+            m_tileCache.BeginFrame();
+            const std::uint32_t targetLevel = SelectLod(camera.GetZoom());
+            const HRESULT requestResult = m_tileCache.RequestLod(targetLevel);
+            if (FAILED(requestResult))
+            {
+                return requestResult;
+            }
 
-            TileCache::LodSize lodSize{};
-
-            if (!m_tileCache.TryGetLodSize(level, lodSize))
+            std::uint32_t readyLevel = 0;
+            if (!m_tileCache.TryGetReadyLod(targetLevel, readyLevel))
             {
                 return E_UNEXPECTED;
             }
-
-            // LOD 좌표를 원본 이미지 좌표로 변환할 배율
-            const double lodToImageX = static_cast<double>(m_imageWidth) / lodSize.m_width;
-            const double lodToImageY = static_cast<double>(m_imageHeight) / lodSize.m_height;
-
-            const Point2D visibleTopLeft = camera.ViewToImage({ 0.0, 0.0 });
-            const Point2D visibleBottomRight = camera.ViewToImage({ viewWidth, viewHeight });
-
-            TileCache::TileRange range{};
-
-            // 카메라가 반환한 원본 좌표를 선택한 LOD의 좌표로 변환한다.
-            // 이미지 원본 좌표에서 LOD 좌표로 갈 때는 나눈다.
-            if (!m_tileCache.TryGetVisibleTileRange(
-                visibleTopLeft.m_x / lodToImageX,
-                visibleTopLeft.m_y / lodToImageY,
-                visibleBottomRight.m_x / lodToImageX,
-                visibleBottomRight.m_y / lodToImageY,
-                range,
-                level))
+            if (!m_displayedLod)
             {
-                return S_OK;
+                m_displayedLod = readyLevel;
             }
 
-            // 각 타일 마다 그려질 Region 을 계산하고 타일캐시에 SRV 를 조회, 생성한 후 렌더링 
-            for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
+            const Point2D visibleTopLeft = camera.ViewToImage({0.0, 0.0});
+            const Point2D visibleBottomRight = camera.ViewToImage({viewWidth, viewHeight});
+            constexpr std::uint32_t MaxTileUploadsPerFrame = 8;
+            constexpr auto MaxTileUploadTime = std::chrono::milliseconds(2);
+            std::uint32_t uploadedTileCount = 0;
+            std::chrono::steady_clock::duration tileUploadTime{};
+
+            const auto getRange = [&](std::uint32_t level, TileCache::LodSize& size,
+                TileCache::TileRange& range)
             {
-                for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
+                if (!m_tileCache.TryGetLodSize(level, size))
                 {
-                    const TileCache::TileIndex index{ column, row, level };
+                    return false;
+                }
+                const double scaleX = static_cast<double>(m_imageWidth) / size.m_width;
+                const double scaleY = static_cast<double>(m_imageHeight) / size.m_height;
 
-                    TileCache::TileRegion region{};
-                    TileCache::TileRegion uploadRegion{};
+                return m_tileCache.TryGetVisibleTileRange(
+                    visibleTopLeft.m_x / scaleX, visibleTopLeft.m_y / scaleY,
+                    visibleBottomRight.m_x / scaleX, visibleBottomRight.m_y / scaleY, range, level);
+            };
 
-                    if (!m_tileCache.TryGetTileRegion(index, region) ||
-                        !m_tileCache.TryGetTileUploadRegion(index, uploadRegion))
+            // 준비와 그리기를 분리하여 GPU 타일이 미완성인 LOD로 전환하지 않는다.
+            const auto prepare = [&](std::uint32_t level, bool& complete) -> HRESULT
+            {
+                complete = true;
+                TileCache::LodSize size{};
+                TileCache::TileRange range{};
+                if (!getRange(level, size, range))
+                {
+                    return S_OK;
+                }
+                for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
+                {
+                    for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
                     {
-                        return E_UNEXPECTED;
+                        const TileCache::TileIndex index{column, row, level};
+                        ID3D11ShaderResourceView* imageView = nullptr;
+                        if (m_tileCache.TryGetCachedTile(index, imageView))
+                        {
+                            continue;
+                        }
+                        if (uploadedTileCount >= MaxTileUploadsPerFrame ||
+                            (uploadedTileCount > 0 && tileUploadTime >= MaxTileUploadTime))
+                        {
+                            complete = false;
+                            continue;
+                        }
+                        const auto begin = std::chrono::steady_clock::now();
+                        const HRESULT result = m_tileCache.GetOrCreateTile(*m_device.Get(), index, imageView);
+                        tileUploadTime += std::chrono::steady_clock::now() - begin;
+                        if (FAILED(result))
+                        {
+                            return result;
+                        }
+                        ++uploadedTileCount;
                     }
+                }
 
-                    ID3D11ShaderResourceView* imageView = nullptr;
+                return S_OK;
+            };
 
-                    // 캐시에 있으면 SRV 를 반환하고
-                    // 캐시에 없으면 Texture 와 SRV 생성 후 캐시에 넣어둔다.
-                    const HRESULT result = m_tileCache.GetOrCreateTile(
-                        *m_device.Get(),
-                        index,
-                        imageView);
-
-                    if (FAILED(result))
-                    {
-                        return result;
-                    }
-
-                    // 이미지 좌표
-                    // 타일 영역은 LOD 좌표이므로, 카메라에 전달하기 전에 원본 좌표로 변환한다.
-                    // LOD 좌표에서 이미지 원본 좌표로 갈 때는 곱한다.
-                    const double left = static_cast<double>(region.m_x) * lodToImageX;
-                    const double top = static_cast<double>(region.m_y) * lodToImageY;
-                    const double right = (static_cast<double>(region.m_x) + region.m_width) * lodToImageX;
-                    const double bottom = (static_cast<double>(region.m_y) + region.m_height) * lodToImageY;
-
-                    // 확장 텍스처 안에서 원래 타일이 차지하는 범위를 구한다.
-                    // 타일 경계의 선형 보간이 이어지도록 텍스처에 이웃 픽셀을 포함했다.
-                    // 추가 픽셀은 보간에만 사용하고, 원래 타일 영역이 사각형에 대응하도록 UV를 보정한다.
-                    const float textureWidth = static_cast<float>(uploadRegion.m_width);
-                    const float textureHeight = static_cast<float>(uploadRegion.m_height);
-
-                    const float uvScaleX = static_cast<float>(region.m_width) / textureWidth;
-                    const float uvScaleY = static_cast<float>(region.m_height) / textureHeight;
-                    const float uvOffsetX = static_cast<float>(region.m_x - uploadRegion.m_x) / textureWidth;
-                    const float uvOffsetY = static_cast<float>(region.m_y - uploadRegion.m_y) / textureHeight;
-
-                    drawImageRegion(
-                        imageView,
-                        left,
-                        top,
-                        right,
-                        bottom,
-                        uvScaleX,
-                        uvScaleY,
-                        uvOffsetX,
-                        uvOffsetY);
+            // 새 LOD 준비를 우선하되 이전 LOD의 보이는 타일도 보호한다.
+            bool readyComplete = false;
+            HRESULT prepareResult = prepare(readyLevel, readyComplete);
+            if (FAILED(prepareResult))
+            {
+                return prepareResult;
+            }
+            if (readyComplete)
+            {
+                m_displayedLod = readyLevel;
+                if (!m_fallbackLod || readyLevel > *m_fallbackLod)
+                {
+                    m_fallbackLod = readyLevel;
                 }
             }
+            m_hasPendingTileUploads = !readyComplete;
+            bool displayComplete = readyComplete;
+            if (*m_displayedLod != readyLevel)
+            {
+                prepareResult = prepare(*m_displayedLod, displayComplete);
+                if (FAILED(prepareResult))
+                {
+                    return prepareResult;
+                }
+                m_hasPendingTileUploads = m_hasPendingTileUploads || !displayComplete;
+            }
+            if (!displayComplete && m_fallbackLod && *m_fallbackLod != *m_displayedLod)
+            {
+                bool fallbackComplete = false;
+                prepareResult = prepare(*m_fallbackLod, fallbackComplete);
+                if (FAILED(prepareResult))
+                {
+                    return prepareResult;
+                }
+                if (fallbackComplete)
+                {
+                    m_displayedLod = *m_fallbackLod;
+                }
+            }
+            if (m_fallbackLod)
+            {
+                TileCache::LodSize fallbackSize{};
+                TileCache::TileRange fallbackRange{};
+                if (getRange(*m_fallbackLod, fallbackSize, fallbackRange))
+                {
+                    m_tileCache.ProtectGpuLod(*m_fallbackLod);
+                }
+            }
+
+            const std::uint32_t level = *m_displayedLod;
+            TileCache::LodSize lodSize{};
+            TileCache::TileRange range{};
+            if (getRange(level, lodSize, range))
+            {
+                const double lodToImageX = static_cast<double>(m_imageWidth) / lodSize.m_width;
+                const double lodToImageY = static_cast<double>(m_imageHeight) / lodSize.m_height;
+                for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
+                {
+                    for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
+                    {
+                        const TileCache::TileIndex index{column, row, level};
+                        ID3D11ShaderResourceView* imageView = nullptr;
+                        if (!m_tileCache.TryGetCachedTile(index, imageView))
+                        {
+                            continue;
+                        }
+                        TileCache::TileRegion region{};
+                        TileCache::TileRegion uploadRegion{};
+                        if (!m_tileCache.TryGetTileRegion(index, region) ||
+                            !m_tileCache.TryGetTileUploadRegion(index, uploadRegion))
+                        {
+                            return E_UNEXPECTED;
+                        }
+                        // 이미지 좌표
+                        // 타일 영역은 LOD 좌표이므로, 카메라에 전달하기 전에 원본 좌표로 변환한다.
+                        // LOD 좌표에서 이미지 원본 좌표로 갈 때는 곱한다.
+                        const double left = static_cast<double>(region.m_x) * lodToImageX;
+                        const double top = static_cast<double>(region.m_y) * lodToImageY;
+                        const double right = (static_cast<double>(region.m_x) + region.m_width) * lodToImageX;
+                        const double bottom = (static_cast<double>(region.m_y) + region.m_height) * lodToImageY;
+
+                        // 확장 텍스처 안에서 원래 타일이 차지하는 범위를 구한다.
+                        // 타일 경계의 선형 보간이 이어지도록 텍스처에 이웃 픽셀을 포함했다.
+                        // 추가 픽셀은 보간에만 사용하고, 원래 타일 영역이 사각형에 대응하도록 UV를 보정한다.
+                        const float textureWidth = static_cast<float>(uploadRegion.m_width);
+                        const float textureHeight = static_cast<float>(uploadRegion.m_height);
+
+                        const float uvScaleX = static_cast<float>(region.m_width) / textureWidth;
+                        const float uvScaleY = static_cast<float>(region.m_height) / textureHeight;
+                        const float uvOffsetX = static_cast<float>(region.m_x - uploadRegion.m_x) / textureWidth;
+                        const float uvOffsetY = static_cast<float>(region.m_y - uploadRegion.m_y) / textureHeight;
+
+                        drawImageRegion(
+                            imageView,
+                            left,
+                            top,
+                            right,
+                            bottom,
+                            uvScaleX,
+                            uvScaleY,
+                            uvOffsetX,
+                            uvOffsetY);
+                    }
+                }
+            }
+            ID3D11ShaderResourceView* emptyView = nullptr;
+            context.PSSetShaderResources(0, 1, &emptyView);
+            m_tileCache.TrimGpuCache();
+            m_tileCache.TrimCpuLods(level, readyLevel, m_fallbackLod.value_or(0));
         }
         else
         {
@@ -796,8 +906,11 @@ namespace D3D11ImageView
 
     void ImageLayer::ClearImage() noexcept
     {
+        m_hasPendingTileUploads = false;
         m_tileCache.ClearImage();
         m_selectedLod.reset();
+        m_displayedLod.reset();
+        m_fallbackLod.reset();
         m_imageView.Reset();
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
         m_imageWidth = 0;
@@ -1054,6 +1167,8 @@ namespace D3D11ImageView
 
         m_tileCache.ClearImage();
         m_selectedLod.reset();
+        m_displayedLod.reset();
+        m_fallbackLod.reset();
 
         m_imageView = std::move(imageView);
         m_imageFormat = description.Format;
@@ -1076,6 +1191,8 @@ namespace D3D11ImageView
         if (count == 0 || !std::isfinite(zoom) || zoom <= 0.0)
         {
             m_selectedLod.reset();
+            m_displayedLod.reset();
+            m_fallbackLod.reset();
 
             return 0;
         }
@@ -1201,6 +1318,8 @@ namespace D3D11ImageView
 
         // 원본 보관이 성공했을 때만 기존 이미지를 교체한다.
         m_selectedLod.reset();
+        m_displayedLod.reset();
+        m_fallbackLod.reset();
         m_imageView.Reset();
         m_imageFormat = format;
         m_imageWidth = width;

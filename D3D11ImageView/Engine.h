@@ -36,6 +36,13 @@ namespace D3D11ImageView
         HRESULT Initialize(HWND window);
         void Shutdown() noexcept;
 
+        // 초기화 후, 첫 비동기 LOD 요청 전에 설정한다.
+        [[nodiscard]] HRESULT SetLodWakeEvent(HANDLE wakeEvent) noexcept;
+
+        [[nodiscard]] HRESULT CollectLodResults(bool& changed) noexcept;
+
+        [[nodiscard]] bool HasPendingTileUploads() const noexcept;
+
         // 초기화하지 않은 레이어의 소유권을 전달한다. 실패해도 객체는 파괴된다.
         // 엔진과 같은 스레드에서, 레이어 콜백 밖에서 등록한다.
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.

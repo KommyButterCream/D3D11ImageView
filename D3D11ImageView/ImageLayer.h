@@ -25,6 +25,15 @@ namespace D3D11ImageView
         HRESULT Render(const FrameContext& frameContext) override;
         void Shutdown() noexcept override;
 
+        [[nodiscard]] HRESULT SetLodWakeEvent(HANDLE wakeEvent) noexcept;
+
+        [[nodiscard]] HRESULT CollectLodResults(bool& changed) noexcept;
+
+        [[nodiscard]] bool HasPendingTileUploads() const noexcept
+        {
+            return IsVisible() && m_tileCache.HasImage() && m_hasPendingTileUploads;
+        }
+
         HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
 
         HRESULT SetImageSharedTexture(ID3D11DeviceContext& context, HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
@@ -123,6 +132,13 @@ namespace D3D11ImageView
 
         TileCache m_tileCache;
         std::optional<std::uint32_t> m_selectedLod;
+        // 목표와 별개로 화면에 실제 표시하는 단계다. GPU 준비가 끝나야 교체한다.
+        std::optional<std::uint32_t> m_displayedLod;
+        // 빠른 줌아웃에 대비해 준비된 저해상도 단계 하나를 유지한다.
+        std::optional<std::uint32_t> m_fallbackLod;
+
+        // 이번 렌더링에서 예산 때문에 미룬 GPU 타일이 있는지 나타낸다.
+        bool m_hasPendingTileUploads = false;
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;

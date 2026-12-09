@@ -396,6 +396,33 @@ namespace D3D11ImageView
         m_fitToView = true;
     }
 
+    HRESULT Engine::SetLodWakeEvent(HANDLE wakeEvent) noexcept
+    {
+        if (m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_imageLayer->SetLodWakeEvent(wakeEvent);
+    }
+
+    HRESULT Engine::CollectLodResults(bool& changed) noexcept
+    {
+        changed = false;
+
+        if (m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        return m_imageLayer->CollectLodResults(changed);
+    }
+
+    bool Engine::HasPendingTileUploads() const noexcept
+    {
+        return m_imageLayer != nullptr && m_imageLayer->HasPendingTileUploads();
+    }
+
     HRESULT Engine::AddLayer(std::unique_ptr<Layer> layer)
     {
         if (!layer)
