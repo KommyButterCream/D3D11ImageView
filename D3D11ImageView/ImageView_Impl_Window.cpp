@@ -1,5 +1,6 @@
 ﻿#include "ImageView_Impl.h"
 
+#include <mutex>     // for std::lock_guard, std::mutex
 #include <climits>   // for INT_MAX
 #include <cwchar>    // for std::swprintf
 #include <exception> // for std::terminate
@@ -98,6 +99,26 @@ namespace D3D11ImageView
 
         result = QueueRender();
 
+        if (SUCCEEDED(result))
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            result = m_asyncResult.load();
+
+            if (SUCCEEDED(result))
+            {
+                m_renderThreadId = GetThreadId(m_renderThread.native_handle());
+
+                if (m_renderThreadId == 0)
+                {
+                    result = HRESULT_FROM_WIN32(GetLastError());
+                }
+                else
+                {
+                    m_acceptingCommands = true;
+                }
+            }
+        }
+
         if (FAILED(result))
         {
             Destroy();
@@ -178,13 +199,10 @@ namespace D3D11ImageView
         StopPan();
         StopRenderThread();
 
-        // 렌더 스레드가 종료되어 슬롯 상태에 동시 접근하지 않는다.
-        m_slotPendingSequences.clear();
-        m_lastSubmittedSequence = 0;
-        m_activePoolGeneration = 0;
-
-        m_frameReturnedCallback = nullptr;
-        m_frameReturnedUserData = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            ResetTexturePoolLocked();
+        }
 
         const HRESULT asyncResult = m_asyncResult.load();
         if (FAILED(asyncResult) && asyncResult != E_ABORT)

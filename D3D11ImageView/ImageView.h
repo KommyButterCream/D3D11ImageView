@@ -58,20 +58,28 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
 
         // --- 공유 텍스처 풀 --- //
-        // 등록 완료까지 기다린다. 성공 시 0이 아닌 세대 번호를 반환한다.
-        // 슬롯 정보와 핸들은 호출 중에만 빌리며 DLL이 필요한 자원을 확보한다.
+        // UI 또는 제어 스레드에서 호출한다.
+        // 렌더 스레드의 등록 완료까지 기다리며 성공 시 세대 번호를 반환한다.
+        // 슬롯 정보와 공유 핸들은 호출 중에만 빌린다.
+        // 등록과 해제는 동시에 진행할 수 없다.
+        // 반환 콜백과 userData는 풀 해제 완료까지 유효해야 한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT RegisterTexturePool(
             std::span<const TexturePoolSlot> slots,
             FrameReturnedCallback onFrameReturned,
             void* userData,
             std::uint64_t& poolGeneration);
 
-        // S_OK이면 반환 콜백을 정확히 한 번 호출한다. 실패 시 콜백은 없다.
-        // 콜백은 렌더 스레드에서 호출되며 함수 반환보다 먼저 실행될 수 있다.
+        // UI 또는 프레임 생산 스레드에서 호출할 수 있다.
+        // S_OK는 명령 접수를 의미하며 반환 콜백을 정확히 한 번 호출한다.
+        // 접수 실패 시에는 반환 콜백을 호출하지 않는다.
+        // 반환 콜백은 렌더 스레드에서 함수 반환보다 먼저 실행될 수 있다.
         // 연속된 동일 풀 프레임은 최신 것만 복사하고 이전 것은 Dropped로 반환한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SubmitTextureFrame(const SharedFrameId& frame);
 
-        // 성공 반환 시 해당 풀의 프레임 정리와 모든 반환 콜백이 완료된다.
+        // UI 또는 제어 스레드에서 호출한다.
+        // 해제 시작부터 신규 프레임 접수를 차단한다.
+        // 성공 반환 시 해당 풀의 모든 프레임 반환 콜백이 완료된다.
+        // 렌더 스레드와 프레임 반환 콜백에서는 호출하지 않는다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
 
         // --- 레이어 · 표시 --- //

@@ -122,23 +122,6 @@ namespace D3D11ImageView
     {
         poolGeneration = 0;
 
-        const HRESULT readyResult = CheckReady();
-
-        if (FAILED(readyResult))
-        {
-            return readyResult;
-        }
-
-        if (m_activePoolGeneration != 0)
-        {
-            return E_UNEXPECTED;
-        }
-
-        if (m_lastPoolGeneration == (std::numeric_limits<std::uint64_t>::max)())
-        {
-            return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
-        }
-
         std::unique_ptr<TexturePoolRegistration> registration;
 
         const HRESULT createResult = CreateTexturePoolRegistration(
@@ -166,28 +149,64 @@ namespace D3D11ImageView
             return E_FAIL;
         }
 
-        const std::uint64_t generation = ++m_lastPoolGeneration;
-        registration->m_poolGeneration = generation;
-
-        RenderCommand command{};
-        command.type = RenderCommand::Type::RegisterTexturePool;
-        command.poolRegistration = std::move(registration);
-
-        const HRESULT registerResult = PostRenderCommandAndWait(std::move(command));
-
-        if (FAILED(registerResult))
-        {
-            return registerResult;
-        }
+        std::uint64_t generation = 0;
 
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
 
-            m_slotPendingSequences.swap(pendingSequences);
-            m_lastSubmittedSequence = 0;
-            m_activePoolGeneration = generation;
+            if (!m_acceptingCommands)
+            {
+                return E_ABORT;
+            }
+
+            if (GetCurrentThreadId() == m_renderThreadId)
+            {
+                return RPC_E_WRONG_THREAD;
+            }
+
+            if (m_poolChanging)
+            {
+                return HRESULT_FROM_WIN32(ERROR_BUSY);
+            }
+
+            if (m_activePoolGeneration != 0)
+            {
+                return E_UNEXPECTED;
+            }
+
+            if (m_lastPoolGeneration == (std::numeric_limits<std::uint64_t>::max)())
+            {
+                return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+            }
+
+            m_poolChanging = true;
+            generation = ++m_lastPoolGeneration;
         }
 
+        registration->m_poolGeneration = generation;
+        RenderCommand command{};
+        command.type = RenderCommand::Type::RegisterTexturePool;
+        command.poolRegistration = std::move(registration);
+
+        const HRESULT result = PostPoolCommandAndWait(std::move(command));
+
+        // 등록이 성공한 뒤 슬롯과 반환 정보를 한 번에 공개한다.
+        std::lock_guard<std::mutex> lock(m_commandMutex);
+        m_poolChanging = false;
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (!m_acceptingCommands)
+        {
+            return E_ABORT;
+        }
+
+        m_slotPendingSequences.swap(pendingSequences);
+        m_lastSubmittedSequence = 0;
+        m_activePoolGeneration = generation;
         m_frameReturnedCallback = onFrameReturned;
         m_frameReturnedUserData = userData;
         poolGeneration = generation;
@@ -197,60 +216,99 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::SubmitTextureFrame(const SharedFrameId& frame)
     {
-        const HRESULT readyResult = CheckReady();
-
-        if (FAILED(readyResult))
-        {
-            return readyResult;
-        }
-
         RenderCommand command{};
         command.type = RenderCommand::Type::SubmitTextureFrame;
         command.frame = frame;
+
+        // 해제 요청이 검증과 접수 사이에 끼어들지 않도록 한다.
+        std::lock_guard<std::mutex> lock(m_commandMutex);
+
+        if (!m_acceptingCommands)
+        {
+            return E_ABORT;
+        }
+
+        if (m_poolChanging)
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        const HRESULT validation = ValidateTextureFrameLocked(frame);
+
+        if (FAILED(validation))
+        {
+            return validation;
+        }
+
         command.onFrameReturned = m_frameReturnedCallback;
         command.frameUserData = m_frameReturnedUserData;
 
-        return PostRenderCommand(std::move(command));
+        const HRESULT result = EnqueueRenderCommandLocked(command);
+
+        if (SUCCEEDED(result))
+        {
+            m_slotPendingSequences[frame.m_slotIndex] = frame.m_sequence;
+            m_lastSubmittedSequence = frame.m_sequence;
+        }
+
+        return result;
+    }
+
+    void ImageView_Impl::ResetTexturePoolLocked() noexcept
+    {
+        // 이전 풀의 프레임과 구분하기 위해 마지막 발급 번호는 유지한다.
+        m_slotPendingSequences.clear();
+        m_lastSubmittedSequence = 0;
+        m_activePoolGeneration = 0;
+        m_frameReturnedCallback = nullptr;
+        m_frameReturnedUserData = nullptr;
     }
 
     HRESULT ImageView_Impl::UnregisterTexturePool(std::uint64_t poolGeneration)
     {
-        const HRESULT readyResult = CheckReady();
-
-        if (FAILED(readyResult))
         {
-            return readyResult;
-        }
+            std::lock_guard<std::mutex> lock(m_commandMutex);
 
-        if (poolGeneration == 0 || poolGeneration != m_activePoolGeneration)
-        {
-            return E_INVALIDARG;
+            if (!m_acceptingCommands)
+            {
+                return E_ABORT;
+            }
+
+            if (GetCurrentThreadId() == m_renderThreadId)
+            {
+                return RPC_E_WRONG_THREAD;
+            }
+
+            if (m_poolChanging)
+            {
+                return HRESULT_FROM_WIN32(ERROR_BUSY);
+            }
+
+            if (poolGeneration == 0 || poolGeneration != m_activePoolGeneration)
+            {
+                return E_INVALIDARG;
+            }
+
+            // 기존 프레임의 반환은 허용하고 새 제출만 막는다.
+            m_poolChanging = true;
         }
 
         RenderCommand command{};
         command.type = RenderCommand::Type::UnregisterTexturePool;
         command.poolGeneration = poolGeneration;
 
-        const HRESULT result = PostRenderCommandAndWait(std::move(command));
+        const HRESULT result = PostPoolCommandAndWait(std::move(command));
 
-        if (FAILED(result))
+        std::lock_guard<std::mutex> lock(m_commandMutex);
+
+        if (SUCCEEDED(result))
         {
-            return result;
+            ResetTexturePoolLocked();
         }
 
-        // 실제 풀 해제가 성공한 경우에만 접수 상태도 정리한다.
-        {
-            std::lock_guard<std::mutex> lock(m_commandMutex);
+        m_poolChanging = false;
 
-            m_slotPendingSequences.clear();
-            m_lastSubmittedSequence = 0;
-            m_activePoolGeneration = 0;
-        }
-
-        m_frameReturnedCallback = nullptr;
-        m_frameReturnedUserData = nullptr;
-
-        return S_OK;
+        return result;
     }
 
     // --- 레이어 · 표시 --- //

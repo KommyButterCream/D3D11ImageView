@@ -129,67 +129,28 @@ namespace D3D11ImageView
             return readyResult;
         }
 
-        if (!m_renderWakeEvent || !m_renderThread.joinable())
+        std::lock_guard<std::mutex> lock(m_commandMutex);
+
+        return EnqueueRenderCommandLocked(command);
+    }
+
+    HRESULT ImageView_Impl::EnqueueRenderCommandLocked(RenderCommand& command) noexcept
+    {
+        const HRESULT result = m_asyncResult.load();
+
+        if (FAILED(result))
         {
-            return E_UNEXPECTED;
+            return result;
         }
 
-        const HRESULT asyncResult = m_asyncResult.load();
-
-        if (FAILED(asyncResult))
+        if (!m_acceptingCommands || !m_renderWakeEvent)
         {
-            return asyncResult;
+            return E_ABORT;
         }
-
-        // command 를 큐로 이동한 뒤에도 사용할 식별 정보를 보관
-        const bool isTextureFrame = command.type == RenderCommand::Type::SubmitTextureFrame;
-        const SharedFrameId frame = command.frame;
 
         try
         {
-			std::lock_guard<std::mutex> lock(m_commandMutex);
-
-            // 종료 정리와 명령 접수의 순서를 같은 잠금으로 결정
-            const HRESULT currentResult = m_asyncResult.load();
-            if (FAILED(currentResult))
-            {
-                return currentResult;
-            }
-
-            if (isTextureFrame)
-            {
-                const HRESULT validationResult = ValidateTextureFrameLocked(frame);
-
-                if (FAILED(validationResult))
-                {
-                    return validationResult;
-                }
-
-                if (command.onFrameReturned == nullptr)
-                {
-                    return E_UNEXPECTED;
-                }
-            }
-
-			m_renderCommands.push_back(std::move(command));
-
-            // 알림에 실패하면 방금 넣은 명령도 함께 취소
-            if (!SetEvent(m_renderWakeEvent))
-            {
-                const HRESULT result = HRESULT_FROM_WIN32(GetLastError());
-                // 외부 레이어의 소멸자는 잠금이 풀린 뒤 호출되도록 돌려받는다.
-                command = std::move(m_renderCommands.back());
-                m_renderCommands.pop_back();
-
-                return result;
-            }
-
-            if (isTextureFrame)
-            {
-                // 큐 접수와 알림이 성공한 경우에만 슬롯을 사용 중으로 기록한다.
-                m_slotPendingSequences[frame.m_slotIndex] = frame.m_sequence;
-                m_lastSubmittedSequence = frame.m_sequence;
-            }
+            m_renderCommands.push_back(std::move(command));
         }
         catch (const std::bad_alloc&)
         {
@@ -200,7 +161,69 @@ namespace D3D11ImageView
             return E_FAIL;
         }
 
+        if (!SetEvent(m_renderWakeEvent))
+        {
+            const HRESULT wakeResult = HRESULT_FROM_WIN32(GetLastError());
+
+            // 호출자가 잠금 밖에서 명령의 자원을 해제한다.
+            command = std::move(m_renderCommands.back());
+            m_renderCommands.pop_back();
+
+            return wakeResult;
+        }
+
         return S_OK;
+    }
+
+    HRESULT ImageView_Impl::PostPoolCommandAndWait(RenderCommand command) noexcept
+    {
+        // UI에서는 동기 윈도우 메시지를 처리하는 기존 대기 경로를 사용한다.
+        if (GetCurrentThreadId() == m_threadId)
+        {
+            return PostRenderCommandAndWait(std::move(command));
+        }
+
+        std::shared_ptr<RenderCommandCompletion> completion;
+
+        try
+        {
+            completion = std::make_shared<RenderCommandCompletion>();
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+
+        completion->m_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+
+        if (!completion->m_event)
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        command.completion = completion;
+
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            const HRESULT result = EnqueueRenderCommandLocked(command);
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+        }
+
+        // 종료 시 취소된 명령도 완료 신호를 받는다. UI 소유 스레드 핸들은 빌리지 않는다.
+        if (WaitForSingleObject(completion->m_event.get(), INFINITE) != WAIT_OBJECT_0)
+        {
+            std::terminate();
+        }
+
+        return completion->m_result;
     }
 
     HRESULT ImageView_Impl::PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId) noexcept
@@ -704,6 +727,12 @@ namespace D3D11ImageView
         const bool wasLifecycleBusy = m_lifecycleBusy;
         m_lifecycleBusy = true;
 
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            m_acceptingCommands = false;
+            m_renderThreadId = 0;
+        }
+
         if (m_renderThread.joinable())
         {
             m_renderThread.request_stop();
@@ -985,6 +1014,8 @@ namespace D3D11ImageView
 
             {
                 std::lock_guard<std::mutex> lock(m_commandMutex);
+
+                m_acceptingCommands = false;
 
                 // 기존 오류는 보존, 정상 종료에도 새 명령 접수를 막는다
                 if (SUCCEEDED(m_asyncResult.load()))

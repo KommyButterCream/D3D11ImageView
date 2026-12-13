@@ -107,7 +107,7 @@ namespace D3D11ImageView
         {
             UniqueHandle m_event;
 
-            // 렌더 스레드가 기록하고, UI는 완료 신호 이후 읽는다.
+            // 렌더 스레드가 기록하고, 호출자는 완료 신호 이후 읽는다.
             HRESULT m_result = E_PENDING;
 
             // UI는 완료 이벤트를 받은 뒤 선택 조회 결과를 읽는다.
@@ -227,7 +227,10 @@ namespace D3D11ImageView
 
         // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
+        HRESULT EnqueueRenderCommandLocked(RenderCommand& command) noexcept;
         HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr) noexcept;
+        HRESULT PostPoolCommandAndWait(RenderCommand command) noexcept;
+        void ResetTexturePoolLocked() noexcept;
         HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;
         void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
 
@@ -317,12 +320,19 @@ namespace D3D11ImageView
         std::vector<std::uint64_t> m_slotPendingSequences;
         // 거절된 제출은 반영하지 않는다. m_commandMutex로 보호한다.
         std::uint64_t m_lastSubmittedSequence = 0;
-        // UI 전용. 같은 객체에서는 발급 번호를 재사용하지 않는다.
+        // 같은 객체에서는 발급 번호를 재사용하지 않는다.
         std::uint64_t m_lastPoolGeneration = 0;
-        // UI가 변경한다. 실행 중 변경과 렌더 스레드의 읽기는 m_commandMutex로 보호한다.
+        // 풀 세대와 반환 정보는 m_commandMutex로 함께 보호한다.
         std::uint64_t m_activePoolGeneration = 0;
 
-        // --- 공유 풀 콜백 (UI 전용) --- //
+        // 렌더 명령을 접수할 수 있는 상태인지 확인
+        bool m_acceptingCommands = false;
+        // 공유 풀 등록 또는 해제 진행 여부
+        bool m_poolChanging = false;
+        // 렌더 스레드에서 동기 명령 호출 방지
+        DWORD m_renderThreadId = 0;
+
+        // --- 공유 풀 콜백 --- //
         // 제출 명령에 복사한다. userData의 수명은 사용자가 소유한다.
         FrameReturnedCallback m_frameReturnedCallback = nullptr;
         void* m_frameReturnedUserData = nullptr;
