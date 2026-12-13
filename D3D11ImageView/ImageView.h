@@ -19,7 +19,10 @@ namespace D3D11ImageView
 {
     class ImageView_Impl;
 
-    // 부모와 같은 UI 스레드에서 생성·호출·파괴한다. 부모의 메시지 루프는 호스트가 소유한다.
+    using RenderErrorCallback = void (*)(void* userData, HRESULT result) noexcept;
+
+    // 공유 풀 API 외에는 부모와 같은 UI 스레드에서 호출한다.
+    // 객체 삭제 및 재생성 전에는 외부 작업 스레드의 사용을 끝낸다.
     class ImageView
     {
     public:
@@ -41,6 +44,11 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;
         // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
+
+        // Create 전에 등록하며 nullptr로 해제한다. Destroy 후 재생성할 때는 다시 등록한다.
+        // 렌더 루프가 오류로 종료되면 렌더 스레드에서 한 번 호출한다.
+        // userData는 Destroy 완료까지 유지하고 콜백에서는 대기 없이 오류만 전달한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept;
 
         // --- 단일 이미지 입력 --- //
         // 같은 장치에서 생성한, 내용을 변경하지 않는 텍스처를 접수한다.

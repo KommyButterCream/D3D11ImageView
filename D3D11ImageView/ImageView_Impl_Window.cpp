@@ -198,6 +198,8 @@ namespace D3D11ImageView
 
         StopPan();
         StopRenderThread();
+        m_renderErrorCallback = nullptr;
+        m_renderErrorUserData = nullptr;
 
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);

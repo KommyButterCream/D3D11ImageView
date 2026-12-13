@@ -1008,6 +1008,9 @@ namespace D3D11ImageView
             renderRequested = animate || m_engine.HasPendingTileUploads();
         }
 
+        // 정상 종료 시 접수 차단용으로 설정하는 E_ABORT와 실제 오류를 구분한다.
+        const HRESULT renderResult = m_asyncResult.load();
+
         {
             std::vector<RenderCommand> canceledCommands;
             HRESULT canceledResult = E_ABORT;
@@ -1033,6 +1036,12 @@ namespace D3D11ImageView
                 CancelTextureFrame(command);
                 CompleteRenderCommand(command, canceledResult);
             }
+        }
+
+        // 프레임 반환과 대기자 통지가 끝난 뒤 잠금 밖에서 한 번만 알린다.
+        if (FAILED(renderResult) && m_renderErrorCallback)
+        {
+            m_renderErrorCallback(m_renderErrorUserData, renderResult);
         }
 
         // GPU 자원은 사용한 렌더 스레드에서 해제한다.

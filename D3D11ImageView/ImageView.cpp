@@ -44,6 +44,11 @@ namespace D3D11ImageView
         return m_impl->GetLastResult();
     }
 
+    HRESULT ImageView::SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept
+    {
+        return m_impl->SetRenderErrorCallback(callback, userData);
+    }
+
     // --- 단일 이미지 입력 --- //
     HRESULT ImageView::SetImageTexture(ID3D11Texture2D* texture)
     {

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 // --- 프로젝트 헤더 --- //
+#include "ImageView.h"
 #include "Camera.h"
 #include "Layer.h"
 #include "Engine.h"
@@ -44,6 +45,7 @@ namespace D3D11ImageView
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        HRESULT SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept;
 
         // --- 단일 이미지 입력 --- //
         HRESULT SetImageTexture(ID3D11Texture2D* texture);
@@ -338,6 +340,10 @@ namespace D3D11ImageView
         void* m_frameReturnedUserData = nullptr;
 
         // --- 스레드 · 작업 알림 · 비동기 오류 --- //
+        // 렌더 스레드 시작 전 등록하고 join 이후에만 해제한다.
+        RenderErrorCallback m_renderErrorCallback = nullptr;
+        void* m_renderErrorUserData = nullptr;
+
         std::atomic<HRESULT> m_asyncResult{ S_OK };
         HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
         // 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.

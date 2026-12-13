@@ -22,6 +22,27 @@ namespace D3D11ImageView
         return FAILED(asyncResult) ? asyncResult : m_lastResult;
     }
 
+    HRESULT ImageView_Impl::SetRenderErrorCallback(
+        RenderErrorCallback callback, void* userData) noexcept
+    {
+        const HRESULT result = CheckThread();
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (m_window || m_lifecycleBusy || m_renderThread.joinable())
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        m_renderErrorCallback = callback;
+        m_renderErrorUserData = callback ? userData : nullptr;
+
+        return S_OK;
+    }
+
     // --- 단일 이미지 입력 --- //
     HRESULT ImageView_Impl::SetImageTexture(ID3D11Texture2D* texture)
     {
