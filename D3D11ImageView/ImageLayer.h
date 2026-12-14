@@ -62,7 +62,7 @@ namespace D3D11ImageView
 
         [[nodiscard]] bool HasImage() const noexcept
         {
-            return m_tileCache.HasImage() || m_imageView.Get() != nullptr;
+            return m_tileCache.HasImage() || m_imageSRV.Get() != nullptr;
         }
 
         [[nodiscard]] std::uint32_t GetImageWidth() const noexcept
@@ -93,12 +93,15 @@ namespace D3D11ImageView
 
         // context가 nullptr이면 복사 없이 공유 접근 권한만 반환한다.
         HRESULT ProcessSharedTexture(ID3D11DeviceContext* context,
-            ID3D11Texture2D& texture, IDXGIKeyedMutex& keyedMutex,
+            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc,
+            IDXGIKeyedMutex& keyedMutex,
             UINT64 acquireKey, UINT64 releaseKey) noexcept;
 
-        HRESULT OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture);
+        HRESULT OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind,
+            Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture, D3D11_TEXTURE2D_DESC& description);
 
-        HRESULT CopyImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture) noexcept;
+        HRESULT CopyImageTexture(ID3D11DeviceContext& context,
+            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
 
         void ClearTexturePool() noexcept;
 
@@ -119,7 +122,7 @@ namespace D3D11ImageView
         // 렌더 스레드에서만 접근하는 등록된 GPU 리소스다.
         std::vector<RegisteredTextureSlot> m_poolSlots;
         std::uint64_t m_poolGeneration = 0;
-
+        D3D11_TEXTURE2D_DESC m_poolTextureDesc{};
 
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
@@ -140,7 +143,11 @@ namespace D3D11ImageView
         // 이번 렌더링에서 예산 때문에 미룬 GPU 타일이 있는지 나타낸다.
         bool m_hasPendingTileUploads = false;
 
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageView;
+        // 입력 풀과 독립적으로 마지막 복사본을 유지한다.
+        // 표시 영역과 실제 복사 대상의 크기는 다를 수 있다.
+        D3D11_TEXTURE2D_DESC m_imageTextureDesc{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_imageTexture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageSRV;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
 
         DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;

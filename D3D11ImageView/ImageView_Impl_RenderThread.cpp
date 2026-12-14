@@ -469,11 +469,13 @@ namespace D3D11ImageView
 
                     // superseded 이 true 인 경우는 다음 Command 에 최신 프레임을 가지고 있으므로
                     // 현재 프레임은 복사하지 않고 Discard 처리한다.
-                    const bool superseded = next != commands.end() &&
+                    const bool superseded = 
+                        next != commands.end() &&
                         next->type == RenderCommand::Type::SubmitTextureFrame &&
                         next->frame.m_poolGeneration == command.frame.m_poolGeneration;
 
-                    const FrameReturnInfo info = superseded
+                    const FrameReturnInfo info =
+                        superseded
                         ? m_engine.DiscardTextureFrame(command.frame, FrameReturnReason::Dropped)
                         : m_engine.CopyTextureFrame(command.frame);
 
