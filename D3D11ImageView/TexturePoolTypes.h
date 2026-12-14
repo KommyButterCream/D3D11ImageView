@@ -6,9 +6,15 @@
 
 namespace D3D11ImageView
 {
+	enum class TextureHandleKind
+	{
+		Nt,
+		Legacy
+	};
+
 	struct TexturePoolSlot
 	{
-		// 등록 호출 동안 유효해야 하는 호출자 소유 NT 공유 핸들
+		// 등록 호출 동안 유효해야 하는 호출자 소유 공유 핸들. 등록 메서드에 맞는 형식을 사용한다.
 		HANDLE m_sharedHandle = nullptr;
 
 		// DLL 이 원본을 읽기 위해 획득할 Key

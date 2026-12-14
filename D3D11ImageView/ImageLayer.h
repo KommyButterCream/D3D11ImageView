@@ -38,7 +38,7 @@ namespace D3D11ImageView
 
         HRESULT SetImageSharedTexture(ID3D11DeviceContext& context, HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
-        HRESULT RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots) noexcept;
+        HRESULT RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept;
 
         [[nodiscard]] FrameReturnInfo CopyTextureFrame(ID3D11DeviceContext& context, const SharedFrameId& frame) noexcept;
 
@@ -96,7 +96,7 @@ namespace D3D11ImageView
             ID3D11Texture2D& texture, IDXGIKeyedMutex& keyedMutex,
             UINT64 acquireKey, UINT64 releaseKey) noexcept;
 
-        HRESULT OpenSharedTexture(HANDLE sharedHandle, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture);
+        HRESULT OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture);
 
         HRESULT CopyImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture) noexcept;
 

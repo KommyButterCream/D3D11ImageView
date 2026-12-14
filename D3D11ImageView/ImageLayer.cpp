@@ -779,7 +779,7 @@ namespace D3D11ImageView
     {
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
 
-        HRESULT result = OpenSharedTexture(sharedHandle, texture);
+        HRESULT result = OpenSharedTexture(sharedHandle, TextureHandleKind::Nt, texture);
 
         if (FAILED(result))
         {
@@ -797,7 +797,7 @@ namespace D3D11ImageView
         return ProcessSharedTexture(&context, *texture.Get(), *keyedMutex.Get(), acquireKey, releaseKey);
     }
 
-    HRESULT ImageLayer::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots) noexcept
+    HRESULT ImageLayer::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept
     {
         if (!m_device || m_poolGeneration != 0)
         {
@@ -821,7 +821,7 @@ namespace D3D11ImageView
                 const auto& source = slots[index];
                 RegisteredTextureSlot slot;
 
-                HRESULT result = OpenSharedTexture(source.m_sharedHandle, slot.m_texture);
+                HRESULT result = OpenSharedTexture(source.m_sharedHandle, kind, slot.m_texture);
 
                 if (FAILED(result))
                 {
@@ -831,7 +831,12 @@ namespace D3D11ImageView
                 // 서로 다른 핸들 값이 같은 공유 리소스를 가리킬 수도 있다.
                 for (std::size_t previous = 0; previous < index; ++previous)
                 {
-                    if (CompareObjectHandles(source.m_sharedHandle, slots[previous].m_sharedHandle))
+                    const HANDLE previousHandle = slots[previous].m_sharedHandle;
+                    const bool duplicate = kind == TextureHandleKind::Legacy
+                        ? source.m_sharedHandle == previousHandle
+                        : CompareObjectHandles(source.m_sharedHandle, previousHandle) != FALSE;
+
+                    if (duplicate)
                     {
                         return E_INVALIDARG;
                     }
@@ -1013,7 +1018,7 @@ namespace D3D11ImageView
         return copyResult;
     }
 
-    HRESULT ImageLayer::OpenSharedTexture(HANDLE sharedHandle, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture)
+    HRESULT ImageLayer::OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture)
     {
         if (!m_device)
         {
@@ -1025,18 +1030,25 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        Microsoft::WRL::ComPtr<ID3D11Device1> device1;
-
-        HRESULT result = m_device.As(&device1);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
         Microsoft::WRL::ComPtr<ID3D11Texture2D> openedTexture;
+        HRESULT result = S_OK;
 
-        result = device1->OpenSharedResource1(sharedHandle, IID_PPV_ARGS(openedTexture.GetAddressOf()));
+        if (kind == TextureHandleKind::Legacy)
+        {
+            result = m_device->OpenSharedResource(sharedHandle, IID_PPV_ARGS(openedTexture.GetAddressOf()));
+        }
+        else
+        {
+            Microsoft::WRL::ComPtr<ID3D11Device1> device1;
+            result = m_device.As(&device1);
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            result = device1->OpenSharedResource1(sharedHandle, IID_PPV_ARGS(openedTexture.GetAddressOf()));
+        }
 
         if (FAILED(result))
         {
@@ -1062,9 +1074,11 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        constexpr UINT requiredFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        const UINT requiredFlags = kind == TextureHandleKind::Legacy
+            ? static_cast<UINT>(D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
+            : D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 
-        // NT 핸들과 keyed mutex를 사용하는 일반 공유 텍스처만 받는다.
+        // 두 형식 모두 keyed mutex가 있는 일반 공유 텍스처만 받는다.
         if (description.Usage != D3D11_USAGE_DEFAULT ||
             description.CPUAccessFlags != 0 ||
             description.MiscFlags != requiredFlags)

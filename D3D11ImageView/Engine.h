@@ -72,7 +72,7 @@ namespace D3D11ImageView
         HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
         HRESULT RegisterTexturePool(
             std::uint64_t poolGeneration,
-            std::span<const TexturePoolSlot> slots) noexcept;
+            std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept;
         [[nodiscard]] FrameReturnInfo CopyTextureFrame(const SharedFrameId& frame) noexcept;
         [[nodiscard]] FrameReturnInfo DiscardTextureFrame(
             const SharedFrameId& frame, FrameReturnReason reason) noexcept;

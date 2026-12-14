@@ -82,7 +82,16 @@ namespace D3D11ImageView
         void* userData,
         std::uint64_t& poolGeneration)
     {
-        return m_impl->RegisterTexturePool(slots, onFrameReturned, userData, poolGeneration);
+        return m_impl->RegisterTexturePool(TextureHandleKind::Nt, slots, onFrameReturned, userData, poolGeneration);
+    }
+
+    HRESULT ImageView::RegisterLegacyTexturePool(
+        std::span<const TexturePoolSlot> slots,
+        FrameReturnedCallback onFrameReturned,
+        void* userData,
+        std::uint64_t& poolGeneration)
+    {
+        return m_impl->RegisterTexturePool(TextureHandleKind::Legacy, slots, onFrameReturned, userData, poolGeneration);
     }
 
     HRESULT ImageView::SubmitTextureFrame(const SharedFrameId& frame)

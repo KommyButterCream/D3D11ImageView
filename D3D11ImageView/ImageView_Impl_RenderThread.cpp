@@ -448,7 +448,8 @@ namespace D3D11ImageView
                 {
                     const HRESULT registrationResult = command.poolRegistration
                         ? m_engine.RegisterTexturePool(command.poolRegistration->m_poolGeneration,
-                            command.poolRegistration->m_slots)
+                            command.poolRegistration->m_slots,
+                            command.poolRegistration->m_kind)
                         : E_INVALIDARG;
 
                     // 열린 리소스는 ImageLayer가 보관하므로 복제 핸들은 정리한다.

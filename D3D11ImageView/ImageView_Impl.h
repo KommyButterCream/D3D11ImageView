@@ -56,6 +56,7 @@ namespace D3D11ImageView
 
         // --- 공유 텍스처 풀 --- //
         [[nodiscard]] HRESULT RegisterTexturePool(
+            TextureHandleKind kind,
             std::span<const TexturePoolSlot> slots,
             FrameReturnedCallback onFrameReturned,
             void* userData,
@@ -97,7 +98,9 @@ namespace D3D11ImageView
         {
             std::uint64_t m_poolGeneration = 0;
 
-            // 입력과 동일한 슬롯 정보다. 핸들은 아래 소유 목록의 복제 핸들을 가리킨다.
+            TextureHandleKind m_kind = TextureHandleKind::Nt;
+
+            // NT 핸들은 복제하고 Legacy 핸들은 동기 등록 중에만 빌린다.
             std::vector<TexturePoolSlot> m_slots;
 
             // 슬롯 정보와 별개로 복제 핸들의 수명만 관리한다.
@@ -210,6 +213,7 @@ namespace D3D11ImageView
 
         // --- 공유 풀 등록 · 프레임 접수 검사 --- //
         static HRESULT CreateTexturePoolRegistration(
+            TextureHandleKind kind,
             std::span<const TexturePoolSlot> slots,
             FrameReturnedCallback onFrameReturned,
             std::unique_ptr<TexturePoolRegistration>& registration) noexcept;

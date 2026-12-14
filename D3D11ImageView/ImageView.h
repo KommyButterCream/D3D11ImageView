@@ -68,10 +68,18 @@ namespace D3D11ImageView
         // --- 공유 텍스처 풀 --- //
         // UI 또는 제어 스레드에서 호출한다.
         // 렌더 스레드의 등록 완료까지 기다리며 성공 시 세대 번호를 반환한다.
-        // 슬롯 정보와 공유 핸들은 호출 중에만 빌린다.
+        // 슬롯 정보와 NT 공유 핸들은 호출 중에만 빌린다.
         // 등록과 해제는 동시에 진행할 수 없다.
         // 반환 콜백과 userData는 풀 해제 완료까지 유효해야 한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT RegisterTexturePool(
+            std::span<const TexturePoolSlot> slots,
+            FrameReturnedCallback onFrameReturned,
+            void* userData,
+            std::uint64_t& poolGeneration);
+
+        // Legacy 공유 풀도 등록 및 반납 규칙은 동일하다. 키는 생산자와 맞춘다.
+        // 원본 텍스처를 등록 완료까지 유지한다. 핸들을 복제하거나 닫지 않는다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT RegisterLegacyTexturePool(
             std::span<const TexturePoolSlot> slots,
             FrameReturnedCallback onFrameReturned,
             void* userData,

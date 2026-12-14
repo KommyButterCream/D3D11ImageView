@@ -932,14 +932,14 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots) noexcept
+    HRESULT Engine::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept
     {
         if (m_imageLayer == nullptr)
         {
             return E_UNEXPECTED;
         }
 
-        return m_imageLayer->RegisterTexturePool(poolGeneration, slots);
+        return m_imageLayer->RegisterTexturePool(poolGeneration, slots, kind);
     }
 
     FrameReturnInfo Engine::CopyTextureFrame(const SharedFrameId& frame) noexcept

@@ -136,6 +136,7 @@ namespace D3D11ImageView
 
     // --- 공유 텍스처 풀 --- //
     HRESULT ImageView_Impl::RegisterTexturePool(
+        TextureHandleKind kind,
         std::span<const TexturePoolSlot> slots,
         FrameReturnedCallback onFrameReturned,
         void* userData,
@@ -146,6 +147,7 @@ namespace D3D11ImageView
         std::unique_ptr<TexturePoolRegistration> registration;
 
         const HRESULT createResult = CreateTexturePoolRegistration(
+            kind,
             slots,
             onFrameReturned,
             registration);
@@ -622,6 +624,7 @@ namespace D3D11ImageView
 
     // --- 공유 풀 등록 · 프레임 접수 검사 --- //
     HRESULT ImageView_Impl::CreateTexturePoolRegistration(
+        TextureHandleKind kind,
         std::span<const TexturePoolSlot> slots,
         FrameReturnedCallback onFrameReturned,
         std::unique_ptr<TexturePoolRegistration>& registration) noexcept
@@ -649,6 +652,17 @@ namespace D3D11ImageView
         try
         {
             auto candidate = std::make_unique<TexturePoolRegistration>();
+
+            candidate->m_kind = kind;
+
+            if (kind == TextureHandleKind::Legacy)
+            {
+                // Legacy 핸들은 커널 객체가 아니므로 DuplicateHandle 및 CloseHandle을 호출하지 않는다.
+                candidate->m_slots.assign(slots.begin(), slots.end());
+                registration = std::move(candidate);
+
+                return S_OK;
+            }
 
             candidate->m_slots.reserve(slots.size());
             candidate->m_handles.reserve(slots.size());
