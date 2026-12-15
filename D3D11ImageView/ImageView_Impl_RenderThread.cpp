@@ -965,7 +965,7 @@ namespace D3D11ImageView
             const DWORD commandIndex = 1u - frameIndex;
             HANDLE waitHandles[2]{};
             waitHandles[commandIndex] = m_renderWakeEvent;
-            waitHandles[frameIndex] = m_engine.GetFrameLatencyWaitableObject();
+            waitHandles[frameIndex] = m_engine.GetFrameLatencyWaitableObject(); // DXGI Event
 
             const DWORD status = WaitForMultipleObjects(
                 handleCount,
