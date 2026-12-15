@@ -39,6 +39,8 @@ namespace D3D11ImageView
         // bounds는 부모 클라이언트 좌표다. 렌더 스레드의 초기화 결과까지 기다린다.
         // 부모 파괴 시에도 렌더 스레드 종료와 GPU 자원 정리를 완료한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Create(HWND parent, const RECT& bounds);
+        // 기본 마우스·키보드 조작 없이 표시한다. FitImage 등 명시적인 명령은 유지한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT CreateDisplayOnly(HWND parent, const RECT& bounds);
         D3D11IMAGEVIEW_API HRESULT Destroy() noexcept;
         D3D11IMAGEVIEW_API HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;

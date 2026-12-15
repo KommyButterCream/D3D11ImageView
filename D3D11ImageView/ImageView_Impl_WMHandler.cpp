@@ -74,6 +74,13 @@ namespace D3D11ImageView
     // --- 윈도우 수명 · 메시지 진입점 --- //
 	LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 	{
+		// 표시 전용 창은 기본 확대·이동·선택을 처리하지 않는다.
+		if (!m_inputEnabled && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
+			message == WM_KEYDOWN))
+		{
+			return DefWindowProcW(m_window, message, wParam, lParam);
+		}
+
 		switch (message)
 		{
 		case WM_PAINT: return OnPaint();

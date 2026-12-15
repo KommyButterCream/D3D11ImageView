@@ -40,7 +40,7 @@ namespace D3D11ImageView
         ImageView_Impl& operator=(ImageView_Impl&&) = delete;
 
         // --- 윈도우 · 상태 조회 --- //
-        [[nodiscard]] HRESULT Create(HWND parent, const RECT& bounds);
+        [[nodiscard]] HRESULT Create(HWND parent, const RECT& bounds, bool enableInput);
         HRESULT Destroy() noexcept;
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
@@ -300,6 +300,7 @@ namespace D3D11ImageView
 
         // --- 윈도우 · UI 호출 상태 --- //
         HWND m_window = nullptr;
+        bool m_inputEnabled = true;
         HMODULE m_module = nullptr;
         ATOM m_classAtom = 0;
         wchar_t m_className[96]{};

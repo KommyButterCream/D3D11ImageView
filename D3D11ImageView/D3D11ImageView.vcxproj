@@ -164,7 +164,6 @@
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
-    <ClCompile Include="OverlayLayer.cpp" />
     <ClCompile Include="ROIData.cpp" />
     <ClCompile Include="ROIHitTest.cpp" />
     <ClCompile Include="ROILayer.cpp" />
@@ -181,7 +180,6 @@
     <ClInclude Include="ImageLayer.h" />
     <ClInclude Include="ImageShaderSource.h" />
     <ClInclude Include="Layer.h" />
-    <ClInclude Include="OverlayLayer.h" />
     <ClInclude Include="ROIData.h" />
     <ClInclude Include="ROIHitTest.h" />
     <ClInclude Include="ROILayer.h" />

@@ -21,7 +21,7 @@ namespace D3D11ImageView
     }
 
     // --- 윈도우 · 상태 조회 --- //
-    HRESULT ImageView_Impl::Create(HWND parent, const RECT& bounds)
+    HRESULT ImageView_Impl::Create(HWND parent, const RECT& bounds, bool enableInput)
     {
         const HRESULT threadResult = CheckThread();
         if (FAILED(threadResult))
@@ -44,6 +44,7 @@ namespace D3D11ImageView
             return RPC_E_WRONG_THREAD;
         }
 
+        m_inputEnabled = enableInput;
         HRESULT result = ReleaseClass();
         if (FAILED(result))
         {

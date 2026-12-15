@@ -21,7 +21,12 @@ namespace D3D11ImageView
     // --- 윈도우 · 상태 조회 --- //
     HRESULT ImageView::Create(HWND parent, const RECT& bounds)
     {
-        return m_impl->Create(parent, bounds);
+        return m_impl->Create(parent, bounds, true);
+    }
+
+    HRESULT ImageView::CreateDisplayOnly(HWND parent, const RECT& bounds)
+    {
+        return m_impl->Create(parent, bounds, false);
     }
 
     HRESULT ImageView::Destroy() noexcept

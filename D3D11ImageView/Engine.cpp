@@ -1,7 +1,6 @@
 ﻿#include "Engine.h"
 #include "ImageLayer.h"
 #include "FrameContext.h"
-#include "OverlayLayer.h"
 #include "ROILayer.h"
 #include "ROIData.h"
 
@@ -295,23 +294,6 @@ namespace D3D11ImageView
 
         ImageLayer* imageLayerPointer = imageLayer.get();
         layers.push_back(std::move(imageLayer));
-
-        auto overlayLayer = std::make_unique<OverlayLayer>();
-
-        result = overlayLayer->Initialize(*device.Get());
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 초기 연결 확인용 도형이다. 좌표는 원본 이미지의 픽셀 기준이다.
-        overlayLayer->SetCoordinateSpace(CoordinateSpace::Image);
-        overlayLayer->SetLine({ 40.0, 40.0, 280.0, 160.0 });
-        overlayLayer->SetRectangle({ 80.0, 80.0, 320.0, 240.0 });
-        overlayLayer->SetCircle(Core::ShapeType::Circle2d{ 200.0, 160.0, 60.0 });
-
-        layers.push_back(std::move(overlayLayer));
 
         auto roiLayer = std::make_unique<ROILayer>();
 
