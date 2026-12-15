@@ -53,6 +53,11 @@ namespace D3D11ImageView
 		// 카메라 상태 변경은 렌더 스레드의 Engine만 수행한다.
 		friend class Engine;
 
+		bool IsViewSize(std::uint32_t width, std::uint32_t height) const noexcept
+		{
+			return m_viewWidth == width && m_viewHeight == height;
+		}
+
 		void SetViewSize(std::uint32_t width, std::uint32_t height) noexcept;
 		void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
 

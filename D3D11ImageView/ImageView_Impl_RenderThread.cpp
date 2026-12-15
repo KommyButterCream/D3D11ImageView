@@ -148,6 +148,20 @@ namespace D3D11ImageView
             return E_ABORT;
         }
 
+        // 잠금 안에서 아직 소비되지 않은 마지막 크기만 교체한다. 기존 깨우기 신호는 유효하다.
+        if (command.type == RenderCommand::Type::Resize &&
+            !m_renderCommands.empty() &&
+            m_renderCommands.back().type == RenderCommand::Type::Resize)
+        {
+            // Resize Command 가 연속적으로 발생되는 경우
+            // 최신 width, height 값으로 1회 Resize 명령만 진행되도록 처리.
+            auto& pending = m_renderCommands.back();
+            pending.width = command.width;
+            pending.height = command.height;
+
+            return S_OK;
+        }
+
         try
         {
             m_renderCommands.push_back(std::move(command));
@@ -377,9 +391,11 @@ namespace D3D11ImageView
                 switch (command.type)
                 {
                 case RenderCommand::Type::Resize:
-                    m_engine.StopAnimation();
-
-                    if (command.width > 0 && command.height > 0)
+                    if (command.width == 0 || command.height == 0)
+                    {
+                        m_engine.StopAnimation();
+                    }
+                    else
                     {
                         result = m_engine.Resize(command.width, command.height);
                     }

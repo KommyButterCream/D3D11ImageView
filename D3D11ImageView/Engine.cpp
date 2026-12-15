@@ -824,8 +824,8 @@ namespace D3D11ImageView
             return E_UNEXPECTED;
         }
 
-        // 최소화 등으로 출력 영역이 없는 동안에는 기존 자원을 유지한다.
-        if (width == 0 || height == 0)
+        // 카메라 크기는 백 버퍼와 렌더 타깃 생성이 성공한 뒤에만 갱신된다.
+        if (width == 0 || height == 0 || m_camera.IsViewSize(width, height))
         {
             return S_OK;
         }
