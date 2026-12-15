@@ -64,6 +64,10 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT SubmitTextureFrame(const SharedFrameId& frame);
         [[nodiscard]] HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
 
+        // 풀 해제 실패 시 제어 스레드에서만 호출한다. 렌더 콜백 종료까지 기다리며 HWND는 유지한다.
+        // UI·렌더 스레드에서 호출하거나 Create/Destroy와 동시에 호출하지 않는다.
+        void AbortRendering(HRESULT failure) noexcept;
+
         // --- 레이어 · 표시 --- //
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
@@ -349,6 +353,8 @@ namespace D3D11ImageView
         RenderErrorCallback m_renderErrorCallback = nullptr;
         void* m_renderErrorUserData = nullptr;
 
+        void RecordRenderFailure(HRESULT result) noexcept;
+        std::atomic<bool> m_renderActive{ false };
         std::atomic<HRESULT> m_asyncResult{ S_OK };
         HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
         // 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.

@@ -110,8 +110,14 @@ namespace D3D11ImageView
         command.onFrameReturned = nullptr;
         command.frameUserData = nullptr;
 
-        if (!ReleaseTextureFrameSlot(info.m_frame))
+        if (info.m_frame.m_poolGeneration != command.frame.m_poolGeneration ||
+            info.m_frame.m_slotIndex != command.frame.m_slotIndex ||
+            info.m_frame.m_sequence != command.frame.m_sequence ||
+            !ReleaseTextureFrameSlot(command.frame))
         {
+            // 불일치한 슬롯은 건드리지 않고 접수한 원래 식별자로 한 번만 반납한다.
+            RecordRenderFailure(E_UNEXPECTED);
+            callback(userData, { command.frame, FrameReturnReason::Failed, m_asyncResult.load() });
             return;
         }
 
@@ -339,7 +345,7 @@ namespace D3D11ImageView
 
             result = status == WAIT_FAILED ? HRESULT_FROM_WIN32(GetLastError()) : E_FAIL;
 
-            m_asyncResult.store(result);
+            RecordRenderFailure(result);
             StopRenderThread();
             break;
         }
@@ -500,10 +506,11 @@ namespace D3D11ImageView
                     // 실패 통지를 받은 사용자가 추가 제출하기 전에 접수를 차단한다.
                     if (FAILED(result))
                     {
-                        m_asyncResult.store(result);
+                        RecordRenderFailure(result);
                     }
 
                     CompleteTextureFrame(command, info);
+                    result = m_asyncResult.load();
 
                     break;
                 }
@@ -619,7 +626,7 @@ namespace D3D11ImageView
                 if (FAILED(result))
                 {
                     // UI가 실패 결과를 받기 전에 후속 명령 접수를 차단한다.
-                    m_asyncResult.store(result);
+                    RecordRenderFailure(result);
                 }
 
                 CompleteRenderCommand(command, result);
@@ -641,7 +648,7 @@ namespace D3D11ImageView
 
         if (FAILED(result))
         {
-            m_asyncResult.store(result);
+            RecordRenderFailure(result);
         }
 
         const HRESULT canceledResult = FAILED(result) ? result : E_ABORT;
@@ -741,6 +748,30 @@ namespace D3D11ImageView
         return result;
     }
 
+    void ImageView_Impl::RecordRenderFailure(HRESULT result) noexcept
+    {
+        // 정리 과정에서 발생한 후속 오류로 최초 실패를 덮어쓰지 않는다.
+        HRESULT expected = S_OK;
+        m_asyncResult.compare_exchange_strong(expected, result);
+    }
+
+    void ImageView_Impl::AbortRendering(HRESULT failure) noexcept
+    {
+        // 제어 스레드는 UI 소유 HWND를 파괴하지 않고 명령 접수만 차단한다.
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            RecordRenderFailure(FAILED(failure) ? failure : E_FAIL);
+            m_acceptingCommands = false;
+            if (m_renderActive.load() && !SetEvent(m_renderWakeEvent))
+            {
+                std::terminate();
+            }
+        }
+
+        // 반환 콜백이 참조하는 외부 자원은 이 대기가 끝난 뒤에만 정리한다.
+        m_renderActive.wait(true);
+    }
+
     void ImageView_Impl::StopRenderThread() noexcept
     {
         const bool wasLifecycleBusy = m_lifecycleBusy;
@@ -813,6 +844,7 @@ namespace D3D11ImageView
             result = E_FAIL;
         }
 
+        m_renderActive.store(SUCCEEDED(result));
         initializationResult = result;
 
         // 신호 이후에는 호출자의 지역 변수와 완료 이벤트에 접근하지 않는다.
@@ -844,14 +876,14 @@ namespace D3D11ImageView
         ULONGLONG nextOcclusionCheck = 0;
         constexpr DWORD OcclusionCheckInterval = 100;
 
-        while (!stopToken.stop_requested())
+        while (!stopToken.stop_requested() && SUCCEEDED(m_asyncResult.load()))
         {
             bool lodChanged = false;
             result = m_engine.CollectLodResults(lodChanged);
 
             if (FAILED(result))
             {
-                m_asyncResult.store(result);
+                RecordRenderFailure(result);
 
                 break;
             }
@@ -867,7 +899,7 @@ namespace D3D11ImageView
             RECT bounds{};
             if (!GetClientRect(window, &bounds))
             {
-                m_asyncResult.store(HRESULT_FROM_WIN32(GetLastError()));
+                RecordRenderFailure(HRESULT_FROM_WIN32(GetLastError()));
 
                 break;
             }
@@ -898,7 +930,7 @@ namespace D3D11ImageView
 
                     if (FAILED(result))
                     {
-                        m_asyncResult.store(result);
+                        RecordRenderFailure(result);
 
                         break;
                     }
@@ -929,7 +961,7 @@ namespace D3D11ImageView
                 FALSE,
                 waitMilliseconds);
 
-            if (stopToken.stop_requested())
+            if (stopToken.stop_requested() || FAILED(m_asyncResult.load()))
             {
                 // 스레드 종료가 요청된 경우 루프 탈출
                 break;
@@ -952,7 +984,7 @@ namespace D3D11ImageView
 
                 if (FAILED(result))
                 {
-                    m_asyncResult.store(result);
+                    RecordRenderFailure(result);
 
                     break;
                 }
@@ -971,7 +1003,7 @@ namespace D3D11ImageView
                     ? HRESULT_FROM_WIN32(GetLastError())
                     : E_FAIL;
 
-                m_asyncResult.store(waitResult);
+                RecordRenderFailure(waitResult);
 
                 break;
             }
@@ -1004,7 +1036,7 @@ namespace D3D11ImageView
             if (FAILED(result))
             {
                 // 에러 발생 시 최신 결과 저장
-                m_asyncResult.store(result);
+                RecordRenderFailure(result);
 
                 break;
             }
@@ -1065,6 +1097,8 @@ namespace D3D11ImageView
 
         // GPU 자원은 사용한 렌더 스레드에서 해제한다.
         m_engine.Shutdown();
+        m_renderActive.store(false);
+        m_renderActive.notify_all();
     }
 
     // --- 렌더 요청 --- //

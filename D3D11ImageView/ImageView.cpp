@@ -104,6 +104,11 @@ namespace D3D11ImageView
         return m_impl->SubmitTextureFrame(frame);
     }
 
+    void ImageView::AbortRendering(HRESULT failure) noexcept
+    {
+        m_impl->AbortRendering(failure);
+    }
+
     HRESULT ImageView::UnregisterTexturePool(std::uint64_t poolGeneration)
     {
         return m_impl->UnregisterTexturePool(poolGeneration);

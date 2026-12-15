@@ -100,6 +100,10 @@ namespace D3D11ImageView
         // 렌더 스레드와 프레임 반환 콜백에서는 호출하지 않는다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
 
+        // 풀 해제 실패 시 제어 스레드에서만 호출한다. 렌더 콜백 종료까지 기다리며 HWND는 유지한다.
+        // UI·렌더 스레드에서 호출하거나 Create/Destroy와 동시에 호출하지 않는다.
+        D3D11IMAGEVIEW_API void AbortRendering(HRESULT failure) noexcept;
+
         // --- 레이어 · 표시 --- //
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
