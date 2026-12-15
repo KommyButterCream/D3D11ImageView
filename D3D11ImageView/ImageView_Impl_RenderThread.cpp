@@ -860,11 +860,9 @@ namespace D3D11ImageView
             return;
         }
 
-        const HANDLE waitHandles[] =
-        {
-            m_renderWakeEvent,
-            m_engine.GetFrameLatencyWaitableObject()
-        };
+        // preferFrame 이 true 이고 handleCount 가 2 이면
+        // DXGI 부터 처리한다. 그 외에는 Command 우선 처리.
+        bool preferFrame = false;
 
         FrameClock clock;
         clock.Reset();
@@ -904,6 +902,8 @@ namespace D3D11ImageView
                 break;
             }
 
+            // 윈도우에 화면을 그릴 수 있는지 확인
+            // 최소화, 숨김 크기 0 인 경우에는 false
             const HWND rootWindow = GetAncestor(window, GA_ROOT);
             const bool drawable =
                 IsWindowVisible(window) &&
@@ -916,7 +916,7 @@ namespace D3D11ImageView
                 clockRunning = false;
                 occluded = false;
 
-                // 다시 표시할 수 있게 되면 화면을 갱신한다.
+                // 윈도우가 복원 되었을 때 한 번 다시 그리기 위해 설정
                 renderRequested = true;
             }
 
@@ -934,6 +934,7 @@ namespace D3D11ImageView
 
                         break;
                     }
+
                     if (result == DXGI_STATUS_OCCLUDED)
                     {
                         nextOcclusionCheck = now + OcclusionCheckInterval;
@@ -954,7 +955,18 @@ namespace D3D11ImageView
             }
 
             // 가려진 동안에는 작업 알림 또는 재확인 시각까지 기다린다.
+            // 가려지지 않으면서 그릴 수 있는 상태에 렌더링 요청까지 있으면 핸들 수량은 2개
             const DWORD handleCount = drawable && renderRequested && !occluded ? 2u : 1u;
+
+            // 기존에는 Command -> Render 순서 고정으로 처리되어 렌더 대기가 발생되었지만
+            // DXGI 이벤트가 발생된 경우에는 렌더링을 우선 처리하여 대기를 최소화 하였다.
+            // 두 신호가 겹치면 앞쪽 핸들이 선택된다. 명령 처리 직후에는 준비된 프레임에 우선권을 준다.
+            const DWORD frameIndex = handleCount == 2 && preferFrame ? 0u : 1u;
+            const DWORD commandIndex = 1u - frameIndex;
+            HANDLE waitHandles[2]{};
+            waitHandles[commandIndex] = m_renderWakeEvent;
+            waitHandles[frameIndex] = m_engine.GetFrameLatencyWaitableObject();
+
             const DWORD status = WaitForMultipleObjects(
                 handleCount,
                 waitHandles,
@@ -972,8 +984,9 @@ namespace D3D11ImageView
                 continue;
             }
 
-            if (status == WAIT_OBJECT_0)
+            if (status == WAIT_OBJECT_0 + commandIndex)
             {
+                // Command Event 로 깨어난 경우 명령 처리
                 if (!clockRunning && drawable && !occluded)
                 {
                     clock.Reset();
@@ -989,16 +1002,18 @@ namespace D3D11ImageView
                     break;
                 }
 
-                // 렌더링 작업을 해야하므로 true 로 바꾼 후
-                // DXGI 신호가 오기를 다시 대기한다.
+                // 화면에 반영해야 할 변경 사항이 생기고 DXGI 가 준비되어 있으면
+                // 렌더링을 먼저 처리하기 위한 플래그 설정
                 renderRequested = true;
+                preferFrame = true;
 
                 continue;
             }
 
             // 에러가 수신된 경우
-            if (status != WAIT_OBJECT_0 + 1)
+            if (status != WAIT_OBJECT_0 + frameIndex)
             {
+                // DXGI 처리에 대한 에러가 수신된 경우 RenderFail 기록
                 const HRESULT waitResult = status == WAIT_FAILED
                     ? HRESULT_FROM_WIN32(GetLastError())
                     : E_FAIL;
@@ -1015,8 +1030,12 @@ namespace D3D11ImageView
             }
 
             // DXGI 신호가 정상적으로 수신된 경우
+            // preferFrame = true 이고 handleCount = 2 인 상황이라면
+            // Commands 를 처리 하지 않고 렌더링을 수행하도록 한다.
             // 렌더링을 수행할 예정이므로 플래그를 미리 꺼둔다.
+            preferFrame = false;
             renderRequested = false;
+
             bool animate = false;
 
             try
