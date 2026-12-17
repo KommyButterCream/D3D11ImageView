@@ -96,6 +96,7 @@ namespace D3D11ImageView::UI
 
         HRESULT PrepareText(IDWriteFactory& factory);
         HRESULT PrepareShadow(ID2D1DeviceContext& context);
+        HRESULT PrepareBackdrop(ID2D1DeviceContext& context, float x, float y);
         void DrawItem(ID2D1DeviceContext& context, int index);
         void DrawIcon(ID2D1DeviceContext& context, Command command, float x, float y);
 
@@ -111,6 +112,9 @@ namespace D3D11ImageView::UI
 
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brush;
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_shadow;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_background;
+        Microsoft::WRL::ComPtr<ID2D1Effect> m_blur;
+        Microsoft::WRL::ComPtr<ID2D1ImageBrush> m_backdrop;
         float m_shadowScale = 0.0f;
         float m_shadowHeight = 0.0f;
     };

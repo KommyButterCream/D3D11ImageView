@@ -49,6 +49,9 @@ namespace D3D11ImageView::UI
 
         m_brush.Reset();
         m_shadow.Reset();
+        m_backdrop.Reset();
+        m_blur.Reset();
+        m_background.Reset();
     }
 
     void MenuLayout::Arrange(
@@ -522,6 +525,87 @@ namespace D3D11ImageView::UI
         m_brush->SetOpacity(m_opacity);
     }
 
+    HRESULT ContextMenu::PrepareBackdrop(ID2D1DeviceContext& context, float x, float y)
+    {
+        using Microsoft::WRL::ComPtr;
+
+        // 블러가 패널 바깥 픽셀도 참조할 수 있도록 양쪽에 3σ씩 확보한다.
+        const float sigma = Menu::BlurSigma * m_layout.m_scale;
+        const float pad = std::ceil(3 * sigma);
+        const auto view = context.GetPixelSize();
+        const auto size = D2D1::SizeU(
+            (std::min)(view.width, static_cast<UINT32>(std::ceil(Menu::Width * m_layout.m_scale + 2 * pad + 1))),
+            (std::min)(view.height, static_cast<UINT32>(std::ceil(m_layout.m_height * m_layout.m_scale + 2 * pad + 1))));
+
+        if (!size.width || !size.height)
+        {
+            return E_FAIL;
+        }
+
+        const auto cached = m_background ? m_background->GetPixelSize() : D2D1::SizeU();
+
+        if (cached.width != size.width || cached.height != size.height)
+        {
+            ComPtr<ID2D1Bitmap1> background;
+            ComPtr<ID2D1Effect> blur;
+            ComPtr<ID2D1ImageBrush> brush;
+            const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, context.GetPixelFormat());
+            HRESULT result = context.CreateBitmap(size, nullptr, 0, props, background.GetAddressOf());
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            result = context.CreateEffect(CLSID_D2D1GaussianBlur, blur.GetAddressOf());
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            blur->SetInput(0, background.Get());
+            result = blur->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_BORDER_MODE_HARD);
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            ComPtr<ID2D1Image> output;
+            blur->GetOutput(output.GetAddressOf());
+            const auto bounds = D2D1::RectF(0, 0, static_cast<float>(size.width), static_cast<float>(size.height));
+            result = context.CreateImageBrush(output.Get(), D2D1::ImageBrushProperties(bounds), brush.GetAddressOf());
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            m_background = background;
+            m_blur = blur;
+            m_backdrop = brush;
+        }
+
+        // 화면 가장자리에서는 복사 시작점만 옮겨 애니메이션 중에도 자원을 재사용한다.
+        const auto left = static_cast<UINT32>(std::clamp(x - pad, 0.0f, static_cast<float>(view.width - size.width)));
+        const auto top = static_cast<UINT32>(std::clamp(y - pad, 0.0f, static_cast<float>(view.height - size.height)));
+        const auto source = D2D1::RectU(left, top, left + size.width, top + size.height);
+        const auto origin = D2D1::Point2U();
+        HRESULT result = m_background->CopyFromRenderTarget(&origin, &context, &source);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        m_blur->SetInput(0, m_background.Get());
+        m_backdrop->SetTransform(D2D1::Matrix3x2F::Translation(left - x, top - y));
+        m_backdrop->SetOpacity(m_opacity);
+
+        return m_blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, sigma);
+    }
+
     HRESULT ContextMenu::Render(const FrameContext& frame)
     {
         if (!IsVisible() || !frame.m_viewWidth || !frame.m_viewHeight || frame.m_dpiScale <= 0)
@@ -567,6 +651,10 @@ namespace D3D11ImageView::UI
         const float x = m_layout.m_origin.x * m_layout.m_scale;
         const float offset = Menu::OpenOffsetY * (1.0f - m_opacity);
         const float y = (m_layout.m_origin.y + offset) * m_layout.m_scale;
+
+        // 그림자와 메뉴가 복사본에 섞이지 않도록 먼저 배경을 확보한다.
+        const bool hasBackdrop = SUCCEEDED(PrepareBackdrop(context, x, y));
+
         const float pad = Menu::ShadowPadding * m_layout.m_scale;
         context.SetTransform(D2D1::Matrix3x2F::Translation(x - pad, y - pad));
         context.DrawBitmap(
@@ -574,6 +662,14 @@ namespace D3D11ImageView::UI
             nullptr,
             Menu::ShadowOpacity * m_opacity,
             D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+
+        if (hasBackdrop)
+        {
+            context.SetTransform(D2D1::Matrix3x2F::Translation(x, y));
+            const float radius = Menu::CornerRadius * m_layout.m_scale;
+            const auto bounds = D2D1::RectF(0, 0, Menu::Width * m_layout.m_scale, m_layout.m_height * m_layout.m_scale);
+            context.FillRoundedRectangle(D2D1::RoundedRect(bounds, radius, radius), m_backdrop.Get());
+        }
 
         context.SetTransform(D2D1::Matrix3x2F::Scale(m_layout.m_scale, m_layout.m_scale) * D2D1::Matrix3x2F::Translation(x, y));
         const auto panel = D2D1::RoundedRect(
