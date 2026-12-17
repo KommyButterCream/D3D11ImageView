@@ -336,7 +336,8 @@ namespace D3D11ImageView
         void FinishFile();
         void StopFile() noexcept;
 
-        void UpdateInspector(POINT cursor, bool active);
+        Point2D TrackPointer(POINT cursor) const noexcept;
+        void UpdateInspector(Point2D point);
         HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
         void CloseMenu(bool activate = false);
@@ -367,7 +368,7 @@ namespace D3D11ImageView
         LRESULT OnLButtonDown(LPARAM lParam, bool doubleClick = false);
         LRESULT OnLButtonUp(LPARAM lParam);
         LRESULT OnMButtonDown(WPARAM wParam, LPARAM lParam);
-        void UpdateCrosshair(POINT cursor);
+        void UpdateCrosshair(Point2D point);
         LRESULT OnMouseLeave();
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);

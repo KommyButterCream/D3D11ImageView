@@ -105,16 +105,24 @@ namespace D3D11ImageView
     // --- 픽셀 정보 --- //
     constexpr UINT_PTR InspectorTimer = 0x4950;
 
-    void ImageView_Impl::UpdateInspector(POINT cursor, bool active)
+    Point2D ImageView_Impl::TrackPointer(POINT cursor) const noexcept
     {
+        // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
         RECT bounds{};
-        Point2D point{ -1, -1 };
 
-        if (active && GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
+        if (!GetClientRect(m_window, &bounds) || !PtInRect(&bounds, cursor))
         {
-            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+            return { -1, -1 };
         }
 
+        TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+        TrackMouseEvent(&tracking);
+
+        return { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+    }
+
+    void ImageView_Impl::UpdateInspector(Point2D point)
+    {
         if (point.m_x == m_inspectorPoint.m_x && point.m_y == m_inspectorPoint.m_y)
         {
             return;
@@ -138,9 +146,6 @@ namespace D3D11ImageView
         }
         else if (m_inspectorPoint.m_x < 0)
         {
-            TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
-            TrackMouseEvent(&tracking);
-
             // 포커스가 호스트에 있으면 Shift 해제 메시지를 받지 못한다.
             if (GetFocus() != m_window)
             {
@@ -233,7 +238,7 @@ namespace D3D11ImageView
 
         // ReleaseCapture에서 WM_CAPTURECHANGED가 동기적으로 재진입한다.
         m_menuOpen = false;
-        PostMenu(activate ? UI::MenuAction::Activate : UI::MenuAction::Close, m_menuHover);
+        PostMenu(UI::MenuAction::Close);
 
         if (m_window && GetCapture() == m_window)
         {
@@ -685,26 +690,11 @@ namespace D3D11ImageView
 		return 0;
 	}
 
-    void ImageView_Impl::UpdateCrosshair(POINT cursor)
+    void ImageView_Impl::UpdateCrosshair(Point2D point)
     {
         if (!m_crosshairEnabled)
         {
             return;
-        }
-
-        // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
-        Point2D point{ -1, -1 };
-        RECT bounds{};
-
-        if (GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
-        {
-            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
-
-            if (m_crosshairPoint.m_x < 0)
-            {
-                TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
-                TrackMouseEvent(&tracking);
-            }
         }
 
         if (point.m_x == m_crosshairPoint.m_x && point.m_y == m_crosshairPoint.m_y)
@@ -722,7 +712,7 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnMouseLeave()
     {
-        UpdateInspector({}, false);
+        UpdateInspector({ -1, -1 });
         UpdateCrosshair({ -1, -1 });
 
         if (m_menuOpen)
@@ -739,12 +729,13 @@ namespace D3D11ImageView
     LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
     {
         const POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-        UpdateInspector(cursor, (wParam & MK_SHIFT) != 0);
-        UpdateCrosshair(cursor);
+        const auto point = TrackPointer(cursor);
+        UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{ -1, -1 });
+        UpdateCrosshair(point);
 
         if (m_menuOpen)
         {
-            const int hit = m_menuLayout.HitTest(MenuPoint(lParam));
+            const int hit = m_menuLayout.HitTest(point);
 
             if (hit != m_menuHover)
             {
@@ -757,9 +748,6 @@ namespace D3D11ImageView
 
         if (!m_panning && !m_editCapture)
         {
-            TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
-            TrackMouseEvent(&tracking);
-
             return OnEditMouse(EditAction::Hover, lParam);
         }
 
@@ -915,7 +903,7 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnCancelMode(WPARAM wParam, LPARAM lParam)
 	{
-        UpdateInspector({}, false);
+        UpdateInspector({ -1, -1 });
 
 		CancelInteraction();
 
@@ -924,7 +912,7 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnKillFocus(WPARAM wParam, LPARAM lParam)
 	{
-        UpdateInspector({}, false);
+        UpdateInspector({ -1, -1 });
 
 		CancelInteraction();
 
@@ -935,7 +923,7 @@ namespace D3D11ImageView
 	{
 		if (!wParam)
 		{
-            UpdateInspector({}, false);
+            UpdateInspector({ -1, -1 });
 			CancelInteraction();
 		}
 		else if (m_ready)
@@ -953,7 +941,7 @@ namespace D3D11ImageView
             POINT cursor{};
             const bool inside = GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window &&
                 ScreenToClient(m_window, &cursor);
-            UpdateInspector(cursor, inside);
+            UpdateInspector(inside ? TrackPointer(cursor) : Point2D{ -1, -1 });
         }
 
         if (m_menuOpen)
@@ -1046,7 +1034,7 @@ namespace D3D11ImageView
     {
         if (wParam == VK_SHIFT)
         {
-            UpdateInspector({}, false);
+            UpdateInspector({ -1, -1 });
         }
 
         return DefWindowProcW(m_window, WM_KEYUP, wParam, lParam);
@@ -1068,7 +1056,7 @@ namespace D3D11ImageView
 
         if (!(GetAsyncKeyState(VK_SHIFT) & 0x8000))
         {
-            UpdateInspector({}, false);
+            UpdateInspector({ -1, -1 });
         }
 
         return 0;
@@ -1081,7 +1069,7 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnDestroy()
 	{
-        UpdateInspector({}, false);
+        UpdateInspector({ -1, -1 });
         CloseMenu();
 
 		CleanupWindow();

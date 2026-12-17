@@ -156,7 +156,7 @@ namespace D3D11ImageView::UI
 
     void ContextMenu::Input(MenuAction action, int index) noexcept
     {
-        if (action == MenuAction::Close || action == MenuAction::Activate)
+        if (action == MenuAction::Close)
         {
             Close();
 

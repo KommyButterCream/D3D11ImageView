@@ -15,7 +15,6 @@ namespace D3D11ImageView::UI
         Press,
         Release,
         Focus,
-        Activate,
         Close
     };
 

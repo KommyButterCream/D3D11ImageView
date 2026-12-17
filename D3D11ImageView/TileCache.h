@@ -8,7 +8,7 @@
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <vector>  // for std::vector
 #include <span> // for std::span
-#include <memory> // for std::shared_ptr, std::unique_ptr
+#include <memory> // for std::unique_ptr
 #include <condition_variable> // for std::condition_variable_any
 #include <mutex>              // for std::mutex
 #include <optional>           // for std::optional

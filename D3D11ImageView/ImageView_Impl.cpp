@@ -404,9 +404,7 @@ namespace D3D11ImageView
         if (enabled && m_inputEnabled && GetCursorPos(&cursor) &&
             WindowFromPoint(cursor) == m_window && ScreenToClient(m_window, &cursor))
         {
-            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
-            TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
-            TrackMouseEvent(&tracking);
+            point = TrackPointer(cursor);
         }
 
         const HRESULT result = PostCrosshair(point, m_crosshairColor);
@@ -915,47 +913,14 @@ namespace D3D11ImageView
             return readyResult;
         }
 
-        UINT bytesPerPixel = 0;
+        const auto format = type == RenderCommand::Type::SetImageGray8 ? DXGI_FORMAT_R8_UNORM :
+            type == RenderCommand::Type::SetImageBGRA8 ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_UNKNOWN;
+        const auto requiredBytes = RequiredImageBytes(width, height, stride, format, pixels.size());
 
-        switch (type)
-        {
-        case RenderCommand::Type::SetImageBGRA8:
-            bytesPerPixel = 4;
-            break;
-
-        case RenderCommand::Type::SetImageGray8:
-            bytesPerPixel = 1;
-            break;
-
-        default:
-            return E_INVALIDARG;
-        }
-
-        if (width == 0 || height == 0)
+        if (!requiredBytes)
         {
             return E_INVALIDARG;
         }
-
-        // CPU 이미지는 타일로 나눈다. 행 크기는 곱셈 전에 검사한다.
-        if (width > stride / bytesPerPixel)
-        {
-            return E_INVALIDARG;
-        }
-
-        const std::size_t rowBytes = static_cast<std::size_t>(width) * bytesPerPixel;
-
-        if (stride < rowBytes || pixels.size() < rowBytes)
-        {
-            return E_INVALIDARG;
-        }
-
-        // 마지막 행 뒤의 여백은 필요 없다. 곱셈 전에 버퍼 범위를 검사한다.
-        if ((height - 1) > (pixels.size() - rowBytes) / stride)
-        {
-            return E_INVALIDARG;
-        }
-
-        const std::size_t requiredBytes = static_cast<std::size_t>(stride) * (height - 1) + rowBytes;
 
         try
         {

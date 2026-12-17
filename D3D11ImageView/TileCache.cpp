@@ -47,43 +47,9 @@ namespace D3D11ImageView
         DXGI_FORMAT format,
         std::vector<std::uint8_t> pixels) noexcept
     {
-        if (width == 0 || height == 0)
-        {
-            return E_INVALIDARG;
-        }
+        const auto requiredBytes = RequiredImageBytes(width, height, stride, format, pixels.size());
 
-        std::uint32_t bytesPerPixel = 0;
-
-        switch (format)
-        {
-        case DXGI_FORMAT_B8G8R8A8_UNORM:
-            bytesPerPixel = 4;
-            break;
-
-        case DXGI_FORMAT_R8_UNORM:
-            bytesPerPixel = 1;
-            break;
-
-        default:
-            return E_INVALIDARG;
-        }
-
-        // 곱셈 전에 검사하여 행 크기의 오버플로도 방지한다.
-        if (width > stride / bytesPerPixel)
-        {
-            return E_INVALIDARG;
-        }
-
-        const std::size_t rowBytes = static_cast<std::size_t>(width) * bytesPerPixel;
-
-        if (pixels.size() < rowBytes)
-        {
-            return E_INVALIDARG;
-        }
-
-        // 마지막 행 뒤의 여백은 없어도 된다.
-        // 필요한 전체 크기를 곱하기 전에 나눗셈으로 범위를 검사한다.
-        if ((height - 1) > (pixels.size() - rowBytes) / stride)
+        if (!requiredBytes)
         {
             return E_INVALIDARG;
         }
