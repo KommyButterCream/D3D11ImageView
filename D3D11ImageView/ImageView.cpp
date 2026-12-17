@@ -130,6 +130,42 @@ namespace D3D11ImageView
         return m_impl->SetImageVisible(visible);
     }
 
+    // --- 이미지 파일 --- //
+    HRESULT ImageView::OpenImage(const wchar_t* path)
+    {
+        return m_impl->OpenImage(path);
+    }
+
+    HRESULT ImageView::SaveImage(const wchar_t* path)
+    {
+        return m_impl->SaveImage(path);
+    }
+
+    HRESULT ImageView::ShowOpenImageDialog()
+    {
+        return m_impl->ShowOpenImageDialog();
+    }
+
+    HRESULT ImageView::ShowSaveImageDialog()
+    {
+        return m_impl->ShowSaveImageDialog();
+    }
+
+    bool ImageView::IsFileOperationRunning() const noexcept
+    {
+        return m_impl->IsFileOperationRunning();
+    }
+
+    HRESULT ImageView::GetLastFileResult() const noexcept
+    {
+        return m_impl->GetLastFileResult();
+    }
+
+    HRESULT ImageView::SetImageFileCallback(ImageFileCallback callback, void* userData)
+    {
+        return m_impl->SetImageFileCallback(callback, userData);
+    }
+
     // --- 십자선 --- //
     HRESULT ImageView::SetCrosshairEnabled(bool enabled)
     {

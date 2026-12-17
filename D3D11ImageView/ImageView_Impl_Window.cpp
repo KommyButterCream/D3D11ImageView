@@ -210,6 +210,7 @@ namespace D3D11ImageView
     void ImageView_Impl::CleanupWindow() noexcept
     {
         m_ready = false;
+        StopFile();
 
         StopPan();
         StopRenderThread();

@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ImageData.h"
 #include "ROI.h"
 
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
@@ -91,6 +92,9 @@ namespace D3D11ImageView
         [[nodiscard]] FrameReturnInfo DiscardTextureFrame(
             const SharedFrameId& frame, FrameReturnReason reason) noexcept;
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
+
+        HRESULT SetOwnedImage(ImageData image);
+        SharedImage OriginalImage() const noexcept;
 
         HRESULT SetImageBGRA8(
             UINT width, 

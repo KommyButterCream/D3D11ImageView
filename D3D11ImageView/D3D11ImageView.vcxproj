@@ -171,6 +171,8 @@
     <ClCompile Include="ROILayer_Edit.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />
+    <ClCompile Include="ImageCodec.cpp" />
+    <ClCompile Include="ImageView_Impl_ImageFile.cpp" />
     <ClCompile Include="TileCache_Parallel.cpp" />
     <ClCompile Include="TileCache_Worker.cpp" />
   </ItemGroup>
@@ -191,6 +193,8 @@
     <ClInclude Include="Export.h" />
     <ClInclude Include="TexturePoolTypes.h" />
     <ClInclude Include="TileCache.h" />
+    <ClInclude Include="ImageCodec.h" />
+    <ClInclude Include="ImageData.h" />
     <ClInclude Include="UniqueHandle.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

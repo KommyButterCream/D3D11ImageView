@@ -12,8 +12,6 @@
 namespace D3D11ImageView::UI
 {
     namespace Menu = Style::ContextMenu;
-    using Microsoft::WRL::ComPtr;
-
     void ContextMenu::Open(Point2D position, const MenuLayout* layout) noexcept
     {
         m_hover = -1;
@@ -225,14 +223,14 @@ namespace D3D11ImageView::UI
 
     HRESULT ContextMenu::PrepareText(IDWriteFactory& factory)
     {
-        auto create = [&](const wchar_t* text, bool shortcut, ComPtr<IDWriteTextLayout>& layout, bool hasHint = false)
+        auto create = [&](const wchar_t* text, bool shortcut, Microsoft::WRL::ComPtr<IDWriteTextLayout>& layout, bool hasHint = false)
         {
             if (layout || !*text)
             {
                 return S_OK;
             }
 
-            ComPtr<IDWriteTextFormat> format;
+            Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
             HRESULT result = factory.CreateTextFormat(
                 L"Segoe UI",
                 nullptr,
@@ -316,9 +314,9 @@ namespace D3D11ImageView::UI
         }
 
         // 별도 그리기 컨텍스트를 사용해 엔진의 백 버퍼와 BeginDraw 상태를 유지한다.
-        ComPtr<ID2D1Device> device;
+        Microsoft::WRL::ComPtr<ID2D1Device> device;
         context.GetDevice(device.GetAddressOf());
-        ComPtr<ID2D1DeviceContext> offscreen;
+        Microsoft::WRL::ComPtr<ID2D1DeviceContext> offscreen;
 
         HRESULT result = device->CreateDeviceContext(
             D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
@@ -337,8 +335,8 @@ namespace D3D11ImageView::UI
             D2D1_BITMAP_OPTIONS_TARGET,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
 
-        ComPtr<ID2D1Bitmap1> mask;
-        ComPtr<ID2D1Bitmap1> shadow;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> mask;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> shadow;
 
         result = offscreen->CreateBitmap(
             size,
@@ -384,7 +382,7 @@ namespace D3D11ImageView::UI
             return result;
         }
 
-        ComPtr<ID2D1Effect> effect;
+        Microsoft::WRL::ComPtr<ID2D1Effect> effect;
         result = offscreen->CreateEffect(CLSID_D2D1Shadow, effect.GetAddressOf());
 
         if (FAILED(result))
@@ -543,8 +541,6 @@ namespace D3D11ImageView::UI
 
     HRESULT ContextMenu::PrepareBackdrop(ID2D1DeviceContext& context, float x, float y)
     {
-        using Microsoft::WRL::ComPtr;
-
         // 블러가 패널 바깥 픽셀도 참조할 수 있도록 양쪽에 3σ씩 확보한다.
         const float sigma = Menu::BlurSigma * m_layout.m_scale;
         const float pad = std::ceil(3 * sigma);
@@ -562,9 +558,9 @@ namespace D3D11ImageView::UI
 
         if (cached.width != size.width || cached.height != size.height)
         {
-            ComPtr<ID2D1Bitmap1> background;
-            ComPtr<ID2D1Effect> blur;
-            ComPtr<ID2D1ImageBrush> brush;
+            Microsoft::WRL::ComPtr<ID2D1Bitmap1> background;
+            Microsoft::WRL::ComPtr<ID2D1Effect> blur;
+            Microsoft::WRL::ComPtr<ID2D1ImageBrush> brush;
             const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, context.GetPixelFormat());
             HRESULT result = context.CreateBitmap(size, nullptr, 0, props, background.GetAddressOf());
 
@@ -588,7 +584,7 @@ namespace D3D11ImageView::UI
                 return result;
             }
 
-            ComPtr<ID2D1Image> output;
+            Microsoft::WRL::ComPtr<ID2D1Image> output;
             blur->GetOutput(output.GetAddressOf());
             const auto bounds = D2D1::RectF(0, 0, static_cast<float>(size.width), static_cast<float>(size.height));
             result = context.CreateImageBrush(output.Get(), D2D1::ImageBrushProperties(bounds), brush.GetAddressOf());

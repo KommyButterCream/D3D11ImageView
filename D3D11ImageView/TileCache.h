@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ImageData.h"
 
 #include <Windows.h> // for HANDLE
 #include <d3d11.h> // for HRESULT, DXGI_FORMAT, DXGI_FORMAT_UNKNOWN, ID3D11Device, ID3D11ShaderResourceView
@@ -31,11 +32,12 @@ namespace D3D11ImageView
 		static constexpr std::uint32_t TileSize = 512;
 
 		// 지정한 LOD 단계의 이미지 크기
-		struct LodSize
-		{
-			std::uint32_t m_width = 0;
-			std::uint32_t m_height = 0;
-		};
+        using LodSize = ImageSize;
+
+        SharedImage OriginalImage() const noexcept
+        {
+            return m_originalImage;
+        }
 
 		// 타일의 위치를 행·열로 표현
 		struct TileIndex
@@ -223,16 +225,8 @@ namespace D3D11ImageView
 		friend struct TileCacheTestAccess;
 
 		// 생성된 LOD 한 단계의 CPU 픽셀을 소유
-		struct LodImage
-		{
-			LodSize m_size{};
-			std::uint32_t m_stride = 0;
-			DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
-			std::vector<std::uint8_t> m_pixels;
-		};
-
-		// 공유한 뒤에는 변경하지 않으며 마지막 사용자가 놓을 때 해제한다.
-		using SharedLodImage = std::shared_ptr<const LodImage>;
+        using LodImage = ImageData;
+        using SharedLodImage = SharedImage;
 
 		// 요청 시점의 이미지와 목표 단계를 작업 스레드에 전달
 		struct LodBuildRequest

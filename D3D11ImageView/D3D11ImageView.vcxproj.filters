@@ -32,6 +32,12 @@
     <ClCompile Include="TileCache.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="ImageCodec.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="ImageView_Impl_ImageFile.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="TileCache_Worker.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -83,6 +89,12 @@
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="TileCache.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="ImageCodec.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="ImageData.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="ROITypes.h">

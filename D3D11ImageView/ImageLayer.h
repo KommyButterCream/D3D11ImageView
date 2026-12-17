@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ImageData.h"
 
 #include "Layer.h"
 #include "TexturePoolTypes.h"
@@ -45,6 +46,9 @@ namespace D3D11ImageView
         [[nodiscard]] FrameReturnInfo DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept;
 
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
+
+        HRESULT SetOwnedImage(ImageData image);
+        SharedImage OriginalImage() const noexcept;
 
         HRESULT SetImageBGRA8(
             std::uint32_t width,

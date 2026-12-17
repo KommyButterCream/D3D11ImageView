@@ -225,8 +225,8 @@ namespace D3D11ImageView
             return;
         }
 
-        const bool toggle = activate && m_menuHover >= 0 &&
-            m_menuLayout.m_entries[m_menuHover].m_command == UI::Command::Crosshair;
+        const auto action = activate && m_menuHover >= 0
+            ? m_menuLayout.m_entries[m_menuHover].m_command : UI::Command::Separator;
         const UINT id = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_id : 0;
         const auto callback = m_menuCallback;
         void* userData = m_menuUserData;
@@ -240,7 +240,11 @@ namespace D3D11ImageView
             ReleaseCapture();
         }
 
-        if (toggle)
+        if (action == UI::Command::Open || action == UI::Command::Save)
+        {
+            m_lastFileResult = action == UI::Command::Open ? ShowOpenImageDialog() : ShowSaveImageDialog();
+        }
+        else if (action == UI::Command::Crosshair)
         {
             const HRESULT result = SetCrosshairEnabled(!m_crosshairEnabled);
 
@@ -959,6 +963,16 @@ namespace D3D11ImageView
             return 0;
         }
 
+        if ((wParam == 'O' || wParam == 'S') && (GetKeyState(VK_CONTROL) & 0x8000))
+        {
+            if (!(lParam & (static_cast<LPARAM>(1) << 30)))
+            {
+                m_lastFileResult = wParam == 'O' ? ShowOpenImageDialog() : ShowSaveImageDialog();
+            }
+
+            return 0;
+        }
+
         if (m_panning && wParam == VK_ESCAPE)
         {
             CancelInteraction();
@@ -1040,6 +1054,13 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnTimer(WPARAM wParam, LPARAM lParam)
     {
+        if (wParam == FileTimer)
+        {
+            FinishFile();
+
+            return 0;
+        }
+
         if (wParam != InspectorTimer)
         {
             return DefWindowProcW(m_window, WM_TIMER, wParam, lParam);

@@ -261,7 +261,10 @@ namespace D3D11ImageView
         return completion->m_result;
     }
 
-    HRESULT ImageView_Impl::PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId) noexcept
+    HRESULT ImageView_Impl::PostRenderCommandAndWait(
+        RenderCommand command, 
+        ROIId* selectedROIId,
+        SharedImage* original) noexcept
     {
         if (selectedROIId != nullptr)
         {
@@ -327,6 +330,11 @@ namespace D3D11ImageView
             if (status == WAIT_OBJECT_0)
             {
                 result = completion->m_result;
+
+                if (SUCCEEDED(result) && original)
+                {
+                    *original = std::move(completion->m_original);
+                }
 
                 if (SUCCEEDED(result) && selectedROIId != nullptr)
                 {
@@ -454,23 +462,21 @@ namespace D3D11ImageView
                     m_engine.SetPanInertiaEnabled(command.enabled);
                     break;
 
-                case RenderCommand::Type::SetImageBGRA8:
-                    m_hasPendingVideoFrame = false;
-                    result = m_engine.SetImageBGRA8(
-                        command.width,
-                        command.height,
-                        command.stride,
-                        command.pixels);
-                    break;
+                case RenderCommand::Type::GetOriginalImage:
+                    command.completion->m_original = m_engine.OriginalImage();
+                    CompleteRenderCommand(command, command.completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
+                    continue;
 
+                case RenderCommand::Type::SetImageBGRA8:
                 case RenderCommand::Type::SetImageGray8:
+                {
                     m_hasPendingVideoFrame = false;
-                    result = m_engine.SetImageGray8(
-                        command.width,
-                        command.height,
-                        command.stride,
-                        command.pixels);
+                    const auto format = command.type == RenderCommand::Type::SetImageGray8
+                        ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+                    result = m_engine.SetOwnedImage({
+                        { command.width, command.height }, command.stride, format, std::move(command.pixels) });
                     break;
+                }
 
                 case RenderCommand::Type::SetImageTexture:
                     m_hasPendingVideoFrame = false;

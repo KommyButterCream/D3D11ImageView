@@ -1309,17 +1309,7 @@ namespace D3D11ImageView
         {
             std::vector<std::uint8_t> ownedPixels(pixels.begin(), pixels.end());
 
-            const HRESULT result = m_tileCache.SetImage(
-                width,
-                height,
-                stride,
-                format,
-                std::move(ownedPixels));
-
-            if (FAILED(result))
-            {
-                return result;
-            }
+            return SetOwnedImage({ { width, height }, stride, format, std::move(ownedPixels) });
         }
         catch (const std::bad_alloc&)
         {
@@ -1328,6 +1318,24 @@ namespace D3D11ImageView
         catch (...)
         {
             return E_FAIL;
+        }
+    }
+
+    SharedImage ImageLayer::OriginalImage() const noexcept
+    {
+        return m_tileCache.OriginalImage();
+    }
+
+    HRESULT ImageLayer::SetOwnedImage(ImageData image)
+    {
+        const auto [width, height] = image.m_size;
+        const auto format = image.m_format;
+        const HRESULT result = m_tileCache.SetImage(
+            width, height, image.m_stride, format, std::move(image.m_pixels));
+
+        if (FAILED(result))
+        {
+            return result;
         }
 
         // 원본 보관이 성공했을 때만 기존 이미지를 교체한다.

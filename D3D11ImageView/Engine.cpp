@@ -1118,6 +1118,28 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    SharedImage Engine::OriginalImage() const noexcept
+    {
+        return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;
+    }
+
+    HRESULT Engine::SetOwnedImage(ImageData image)
+    {
+        if (!m_imageLayer)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const HRESULT result = m_imageLayer->SetOwnedImage(std::move(image));
+
+        if (SUCCEEDED(result))
+        {
+            UpdateCameraForImage(true);
+        }
+
+        return result;
+    }
+
     HRESULT Engine::SetImageBGRA8(
         UINT width,
         UINT height,

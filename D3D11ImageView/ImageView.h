@@ -22,6 +22,9 @@ namespace D3D11ImageView
 {
     class ImageView_Impl;
 
+    enum class ImageFileOperation { Open, Save };
+    using ImageFileCallback = void (*)(void* userData, ImageFileOperation operation, HRESULT result) noexcept;
+
     struct ContextMenuItem
     {
         UINT m_id;
@@ -122,6 +125,17 @@ namespace D3D11ImageView
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
+
+        // --- 이미지 파일 --- //
+        // UI 스레드에서 호출한다. S_OK는 접수, S_FALSE는 대화상자 취소다.
+        // 완료 콜백은 UI 스레드에서 실행한다. 창 파괴 시 작업을 중단하고 콜백을 생략한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT OpenImage(const wchar_t* path);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SaveImage(const wchar_t* path);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ShowOpenImageDialog();
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ShowSaveImageDialog();
+        [[nodiscard]] D3D11IMAGEVIEW_API bool IsFileOperationRunning() const noexcept;
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastFileResult() const noexcept;
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageFileCallback(ImageFileCallback callback, void* userData);
 
         // --- 십자선 --- //
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetCrosshairEnabled(bool enabled);

@@ -74,6 +74,17 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
 
+        // --- 이미지 파일 --- //
+        // UI 스레드에서 호출한다. S_OK는 접수, S_FALSE는 대화상자 취소다.
+        // 완료 콜백은 UI 스레드에서 실행한다. 창 파괴 시 작업을 중단하고 콜백을 생략한다.
+        [[nodiscard]] HRESULT OpenImage(const wchar_t* path);
+        [[nodiscard]] HRESULT SaveImage(const wchar_t* path);
+        [[nodiscard]] HRESULT ShowOpenImageDialog();
+        [[nodiscard]] HRESULT ShowSaveImageDialog();
+        [[nodiscard]] bool IsFileOperationRunning() const noexcept;
+        [[nodiscard]] HRESULT GetLastFileResult() const noexcept;
+        [[nodiscard]] HRESULT SetImageFileCallback(ImageFileCallback callback, void* userData);
+
         // --- 십자선 --- //
         [[nodiscard]] HRESULT SetCrosshairEnabled(bool enabled);
         [[nodiscard]] HRESULT SetCrosshairColor(D2D1_COLOR_F color);
@@ -149,6 +160,7 @@ namespace D3D11ImageView
 
             // UI는 완료 이벤트를 받은 뒤 선택 조회 결과를 읽는다.
             ROIId m_selectedROIId = InvalidROIId;
+            SharedImage m_original;
         };
 
         struct RenderCommand
@@ -164,6 +176,7 @@ namespace D3D11ImageView
                 StopAnimation,
                 SetZoomAnimationEnabled,
                 SetPanInertiaEnabled,
+                GetOriginalImage,
                 SetImageBGRA8,
                 SetImageGray8,
                 SetImageTexture,
@@ -283,7 +296,8 @@ namespace D3D11ImageView
         // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
         HRESULT EnqueueRenderCommandLocked(RenderCommand& command) noexcept;
-        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr) noexcept;
+        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr,
+            SharedImage* original = nullptr) noexcept;
         HRESULT PostPoolCommandAndWait(RenderCommand command) noexcept;
         void ResetTexturePoolLocked() noexcept;
         HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;
@@ -316,6 +330,12 @@ namespace D3D11ImageView
         void UpdatePan(POINT current);
 
         // --- 메뉴 입력 --- //
+        static constexpr UINT_PTR FileTimer = 0x4946;
+        HRESULT StartFile(ImageFileOperation operation, const wchar_t* path);
+        HRESULT ShowFileDialog(ImageFileOperation operation);
+        void FinishFile();
+        void StopFile() noexcept;
+
         void UpdateInspector(POINT cursor, bool active);
         HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
@@ -378,6 +398,16 @@ namespace D3D11ImageView
         bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
 
         // --- 메뉴 입력 --- //
+        // 파일 작업 결과는 스레드 종료 확인 후 UI에서 읽는다.
+        std::jthread m_fileThread;
+        ImageData m_decoded;
+        ImageFileOperation m_operation{};
+        HRESULT m_fileResult = E_PENDING;
+        HRESULT m_lastFileResult = S_FALSE;
+        ImageFileCallback m_fileCallback = nullptr;
+        void* m_fileUserData = nullptr;
+        bool m_fileBusy = false;
+
         Point2D m_inspectorPoint{ -1, -1 };
         static constexpr D2D1_COLOR_F DefaultCrosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
         D2D1_COLOR_F m_crosshairColor = DefaultCrosshairColor;
