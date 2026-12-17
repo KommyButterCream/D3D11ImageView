@@ -12,6 +12,9 @@
     <Filter Include="헤더 파일\UI">
       <UniqueIdentifier>{3018EE9D-6CE3-44EA-829C-134ECBF68510}</UniqueIdentifier>
     </Filter>
+    <Filter Include="소스 파일\UI">
+      <UniqueIdentifier>{A34083D3-8F10-4AA6-B054-3608652ED57B}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Engine.cpp">
@@ -43,6 +46,9 @@
     </ClCompile>
     <ClCompile Include="UILayer.cpp">
       <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="UI\ContextMenu.cpp">
+      <Filter>소스 파일\UI</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -92,6 +98,9 @@
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="UI\UIStyle.h">
+      <Filter>헤더 파일\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="UI\ContextMenu.h">
       <Filter>헤더 파일\UI</Filter>
     </ClInclude>
   </ItemGroup>

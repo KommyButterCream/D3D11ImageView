@@ -167,6 +167,7 @@
     <ClCompile Include="ROI.cpp" />
     <ClCompile Include="ROILayer.cpp" />
     <ClCompile Include="UILayer.cpp" />
+    <ClCompile Include="UI\ContextMenu.cpp" />
     <ClCompile Include="ROILayer_Edit.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />
@@ -184,6 +185,7 @@
     <ClInclude Include="ROILayer.h" />
     <ClInclude Include="UILayer.h" />
     <ClInclude Include="UI\UIStyle.h" />
+    <ClInclude Include="UI\ContextMenu.h" />
     <ClInclude Include="ROITypes.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />

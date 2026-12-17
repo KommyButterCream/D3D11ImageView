@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Layer.h"
+#include "UI/ContextMenu.h"
 
 namespace D3D11ImageView
 {
@@ -18,7 +19,11 @@ namespace D3D11ImageView
         HRESULT Render(const FrameContext& frameContext) override;
         void Shutdown() noexcept override;
 
+        void OpenContextMenu(Point2D position) noexcept;
+        void CloseContextMenu() noexcept;
+
     private:
+        UI::ContextMenu m_contextMenu;
         bool m_initialized = false;
     };
 }

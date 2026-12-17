@@ -7,6 +7,15 @@ namespace D3D11ImageView::UI::Style
     // 크기는 DIP, 시간은 초 단위다. 화면에 그릴 때만 DPI 배율을 적용한다.
     namespace ContextMenu
     {
+        inline constexpr float Margin = 8.0f;
+        inline constexpr float IconColumn = 21.0f;
+        inline constexpr float ShortcutWidth = 54.0f;
+
+        inline constexpr float ShadowSigma = 10.0f;
+        inline constexpr float ShadowOpacity = 0.35f;
+        inline constexpr float ShadowOffsetY = 10.0f;
+        inline constexpr float ShadowPadding = 3 * ShadowSigma + ShadowOffsetY;
+
         inline constexpr float Width = 244.0f;
         inline constexpr float Padding = 6.0f;
         inline constexpr float CornerRadius = 12.0f;

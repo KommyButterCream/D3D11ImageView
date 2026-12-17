@@ -317,6 +317,7 @@ namespace D3D11ImageView
             return result;
         }
 
+        UILayer* uiLayerPointer = uiLayer.get();
         layers.push_back(std::move(uiLayer));
 
         const HANDLE frameLatencyWaitableObject = swapChain2->GetFrameLatencyWaitableObject();
@@ -345,6 +346,7 @@ namespace D3D11ImageView
         m_layers = std::move(layers);
         m_imageLayer = imageLayerPointer;
         m_roiLayer = roiLayerPointer;
+        m_uiLayer = uiLayerPointer;
 
         m_camera.SetViewSize(backBufferDescription.Width, backBufferDescription.Height);
 
@@ -363,6 +365,7 @@ namespace D3D11ImageView
 
         m_imageLayer = nullptr;
         m_roiLayer = nullptr;
+        m_uiLayer = nullptr;
 
         for (auto& layer : m_layers)
         {
@@ -476,6 +479,22 @@ namespace D3D11ImageView
         }
 
         return S_OK;
+    }
+
+    void Engine::OpenContextMenu(Point2D position) noexcept
+    {
+        if (m_uiLayer)
+        {
+            m_uiLayer->OpenContextMenu(position);
+        }
+    }
+
+    void Engine::CloseContextMenu() noexcept
+    {
+        if (m_uiLayer)
+        {
+            m_uiLayer->CloseContextMenu();
+        }
     }
 
     HRESULT Engine::AddROI(ROIInfo&& data) noexcept

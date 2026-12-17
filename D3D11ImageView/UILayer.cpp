@@ -1,5 +1,4 @@
 ﻿#include "UILayer.h"
-#include "UI/UIStyle.h"
 
 namespace D3D11ImageView
 {
@@ -17,19 +16,32 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT UILayer::Render(const FrameContext&)
+    HRESULT UILayer::Render(const FrameContext& frameContext)
     {
         if (!m_initialized)
         {
             return E_UNEXPECTED;
         }
 
-        return S_OK;
+        return m_contextMenu.Render(frameContext);
+    }
+
+    void UILayer::OpenContextMenu(Point2D position) noexcept
+    {
+        m_contextMenu.Open(position);
+        SetVisible(true);
+    }
+
+    void UILayer::CloseContextMenu() noexcept
+    {
+        m_contextMenu.Close();
+        SetVisible(false);
     }
 
     void UILayer::Shutdown() noexcept
     {
         SetVisible(false);
+        m_contextMenu.Shutdown();
         m_initialized = false;
     }
 }

@@ -21,6 +21,7 @@ namespace D3D11ImageView
 {
     class ImageLayer;
     class ROILayer;
+    class UILayer;
 
 
 
@@ -52,6 +53,9 @@ namespace D3D11ImageView
         // 엔진과 같은 스레드에서, 레이어 콜백 밖에서 등록한다.
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
+
+        void OpenContextMenu(Point2D position) noexcept;
+        void CloseContextMenu() noexcept;
 
         // --- ROI 목록 관리 ---
         // 검증·복사가 완료된 데이터를 렌더 스레드에서 전달한다.
@@ -178,6 +182,9 @@ namespace D3D11ImageView
 
         // m_layers가 소유한 ROI 레이어를 가리키는 비소유 포인터다.
         ROILayer* m_roiLayer = nullptr;
+
+        // m_layers가 소유하는 마지막 레이어다.
+        UILayer* m_uiLayer = nullptr;
 
         Camera m_camera;
         ZoomAnimation m_zoomAnimation;
