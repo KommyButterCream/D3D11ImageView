@@ -62,6 +62,10 @@ namespace D3D11ImageView
 
         m_editMode = ROIEditMode::Select;
         m_editCapture = false;
+        m_menuLayout = {};
+        m_menuEnabled = true;
+        m_menuCallback = nullptr;
+        m_menuUserData = nullptr;
         m_menuOpen = false;
         m_dragStarted = false;
 

@@ -19,7 +19,7 @@ namespace D3D11ImageView
         HRESULT Render(const FrameContext& frameContext) override;
         void Shutdown() noexcept override;
 
-        void OpenContextMenu(Point2D position) noexcept;
+        void OpenContextMenu(Point2D position, const UI::MenuLayout* layout = nullptr) noexcept;
         void CloseContextMenu() noexcept;
         void MenuInput(UI::MenuAction action, int index) noexcept;
         bool Update(double seconds) noexcept;

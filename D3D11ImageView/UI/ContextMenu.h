@@ -24,17 +24,20 @@ namespace D3D11ImageView::UI
         Open,
         Save,
         Separator,
-        Crosshair
+        Crosshair,
+        Custom
     };
 
     struct MenuEntry
     {
-        Command m_command;
-        const wchar_t* m_label;
+        static constexpr int LabelCapacity = 64;
+        Command m_command = Command::Custom;
+        wchar_t m_label[LabelCapacity]{};
         const wchar_t* m_shortcut = L"";
         bool m_enabled = true;
         bool m_checked = false;
-        bool m_visible = true;
+        bool m_visible = m_command != Command::Custom;
+        UINT m_id = 0;
         D2D1_RECT_F m_bounds{};
 
         bool Selectable() const noexcept
@@ -46,7 +49,9 @@ namespace D3D11ImageView::UI
     // 두 스레드가 같은 배치 규칙을 사용하되 그리기 자원은 공유하지 않는다.
     struct MenuLayout
     {
-        static constexpr int Count = 4;
+        static constexpr int BuiltInCount = 4;
+        static constexpr int MaxCustom = 8;
+        static constexpr int Count = BuiltInCount + MaxCustom;
         std::array<MenuEntry, Count> m_entries{{
             { Command::Open, L"이미지 열기", L"Ctrl+O" },
             { Command::Save, L"이미지 저장", L"Ctrl+S" },
@@ -72,7 +77,7 @@ namespace D3D11ImageView::UI
     class ContextMenu
     {
     public:
-        void Open(Point2D position) noexcept;
+        void Open(Point2D position, const MenuLayout* layout = nullptr) noexcept;
         void Close() noexcept;
         void Input(MenuAction action, int index) noexcept;
         bool Update(double seconds) noexcept;

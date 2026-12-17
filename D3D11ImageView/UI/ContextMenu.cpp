@@ -14,7 +14,7 @@ namespace D3D11ImageView::UI
     namespace Menu = Style::ContextMenu;
     using Microsoft::WRL::ComPtr;
 
-    void ContextMenu::Open(Point2D position) noexcept
+    void ContextMenu::Open(Point2D position, const MenuLayout* layout) noexcept
     {
         m_hover = -1;
         m_pressed = -1;
@@ -26,6 +26,13 @@ namespace D3D11ImageView::UI
             item.m_highlight = 0.0f;
         }
 
+        // 이전 등록에서 만든 DirectWrite 레이아웃이 남지 않게 한다.
+        for (int i = MenuLayout::BuiltInCount; i < MenuLayout::Count; ++i)
+        {
+            m_items[i].m_text.Reset();
+        }
+
+        m_layout = layout ? *layout : MenuLayout{};
         m_position = position;
         m_open = true;
     }
@@ -218,7 +225,7 @@ namespace D3D11ImageView::UI
 
     HRESULT ContextMenu::PrepareText(IDWriteFactory& factory)
     {
-        auto create = [&](const wchar_t* text, bool shortcut, ComPtr<IDWriteTextLayout>& layout)
+        auto create = [&](const wchar_t* text, bool shortcut, ComPtr<IDWriteTextLayout>& layout, bool hasHint = false)
         {
             if (layout || !*text)
             {
@@ -258,8 +265,15 @@ namespace D3D11ImageView::UI
                 }
             }
 
+            result = format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+
             const float labelWidth = Menu::Width - 2 * (Menu::Padding + Menu::ItemPadding)
-                - Menu::IconColumn - 2 * Menu::ColumnGap - Menu::ShortcutWidth;
+                - Menu::IconColumn - Menu::ColumnGap - (hasHint ? Menu::ColumnGap + Menu::ShortcutWidth : 0.0f);
 
             return factory.CreateTextLayout(
                 text,
@@ -274,7 +288,7 @@ namespace D3D11ImageView::UI
         {
             auto& item = m_items[i];
             const auto& entry = m_layout.m_entries[i];
-            HRESULT result = create(entry.m_label, false, item.m_text);
+            HRESULT result = create(entry.m_label, false, item.m_text, *entry.m_shortcut != 0);
 
             if (FAILED(result))
             {
@@ -462,6 +476,7 @@ namespace D3D11ImageView::UI
             line(17, 12, 23, 12);
             break;
 
+        case Command::Custom:
         case Command::Separator:
             break;
         }
@@ -505,7 +520,8 @@ namespace D3D11ImageView::UI
         context.DrawTextLayout(
             D2D1::Point2F(left + Menu::IconColumn + Menu::ColumnGap, bounds.top),
             visual.m_text.Get(),
-            m_brush.Get());
+            m_brush.Get(),
+            D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
         if (item.m_checked)
         {
@@ -618,6 +634,7 @@ namespace D3D11ImageView::UI
             static_cast<float>(frame.m_viewWidth),
             static_cast<float>(frame.m_viewHeight),
             frame.m_dpiScale);
+
         auto& context = frame.m_d2dContext;
         HRESULT result = PrepareText(frame.m_writeFactory);
 

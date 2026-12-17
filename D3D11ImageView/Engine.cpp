@@ -481,7 +481,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    void Engine::OpenContextMenu(Point2D position) noexcept
+    void Engine::OpenContextMenu(Point2D position, const UI::MenuLayout* layout) noexcept
     {
         if (m_uiLayer)
         {
@@ -495,7 +495,7 @@ namespace D3D11ImageView
                     1.0);
             }
 
-            m_uiLayer->OpenContextMenu(position);
+            m_uiLayer->OpenContextMenu(position, layout);
         }
     }
 

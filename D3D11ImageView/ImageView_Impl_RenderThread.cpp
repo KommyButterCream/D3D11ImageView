@@ -670,7 +670,7 @@ namespace D3D11ImageView
                 case RenderCommand::Type::MenuInput:
                     if (command.m_menuAction == UI::MenuAction::Open)
                     {
-                        m_engine.OpenContextMenu(command.viewPoint);
+                        m_engine.OpenContextMenu(command.viewPoint, command.m_menuLayout.get());
                     }
                     else
                     {

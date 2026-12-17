@@ -74,6 +74,17 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
 
+        // --- 컨텍스트 메뉴 --- //
+        [[nodiscard]] HRESULT SetContextMenuEnabled(bool enabled);
+
+        // 기본 항목 뒤에 최대 8개를 등록한다. 빈 목록은 등록 해제다.
+        // ID는 0이 아닌 고유값, 이름은 UTF-16 63자까지 복사한다.
+        // 콜백은 UI 스레드에서 실행된다. userData는 교체·해제 또는 창 파괴까지 유지한다.
+        [[nodiscard]] HRESULT SetContextMenuItems(
+            std::span<const ContextMenuItem> items,
+            ContextMenuCallback callback = nullptr,
+            void* userData = nullptr);
+
         // --- ROI 목록 관리 --- //
         [[nodiscard]] HRESULT AddROI(const ROIInput& input);
         [[nodiscard]] HRESULT UpdateROI(const ROIInput& input);
@@ -223,6 +234,7 @@ namespace D3D11ImageView
             std::unique_ptr<ROIInfo> m_roiData;
 
             UI::MenuAction m_menuAction = UI::MenuAction::Close;
+            std::unique_ptr<UI::MenuLayout> m_menuLayout;
             int m_menuIndex = -1;
 
             // ROI 입력과 조회 정보
@@ -350,6 +362,9 @@ namespace D3D11ImageView
 
         // --- 메뉴 입력 --- //
         UI::MenuLayout m_menuLayout;
+        bool m_menuEnabled = true;
+        ContextMenuCallback m_menuCallback = nullptr;
+        void* m_menuUserData = nullptr;
         bool m_menuOpen = false;
         int m_menuHover = -1;
         int m_menuPressed = -1;

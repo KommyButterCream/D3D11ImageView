@@ -22,6 +22,15 @@ namespace D3D11ImageView
 {
     class ImageView_Impl;
 
+    struct ContextMenuItem
+    {
+        UINT m_id;
+        const wchar_t* m_label;
+        bool m_enabled = true;
+    };
+
+    using ContextMenuCallback = void (*)(void* userData, UINT id) noexcept;
+
     using RenderErrorCallback = void (*)(void* userData, HRESULT result) noexcept;
 
     // 공유 풀 API 외에는 부모와 같은 UI 스레드에서 호출한다.
@@ -113,6 +122,17 @@ namespace D3D11ImageView
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
+
+        // --- 컨텍스트 메뉴 --- //
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetContextMenuEnabled(bool enabled);
+
+        // 기본 항목 뒤에 최대 8개를 등록한다. 빈 목록은 등록 해제다.
+        // ID는 0이 아닌 고유값, 이름은 UTF-16 63자까지 복사한다.
+        // 콜백은 UI 스레드에서 실행된다. userData는 교체·해제 또는 창 파괴까지 유지한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetContextMenuItems(
+            std::span<const ContextMenuItem> items,
+            ContextMenuCallback callback = nullptr,
+            void* userData = nullptr);
 
         // --- ROI 목록 관리 --- //
         // 입력은 반환 전에 DLL 소유 데이터로 복사한다.

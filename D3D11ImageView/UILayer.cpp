@@ -26,9 +26,9 @@ namespace D3D11ImageView
         return m_contextMenu.Render(frameContext);
     }
 
-    void UILayer::OpenContextMenu(Point2D position) noexcept
+    void UILayer::OpenContextMenu(Point2D position, const UI::MenuLayout* layout) noexcept
     {
-        m_contextMenu.Open(position);
+        m_contextMenu.Open(position, layout);
         SetVisible(true);
     }
 

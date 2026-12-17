@@ -2,7 +2,7 @@
 
 #include <windowsx.h> // for GET_X_LPARAM, GET_Y_LPARAM, GET_WHEEL_DELTA_WPARAM
 #include <cmath>      // for std::pow, std::abs
-#include <new>        // for std::bad_alloc
+#include <new>        // for std::bad_alloc, std::nothrow
 #include <utility> // for std::move
 
 namespace D3D11ImageView
@@ -107,6 +107,21 @@ namespace D3D11ImageView
     {
         RenderCommand command{};
         command.type = RenderCommand::Type::MenuInput;
+        // 열기 명령만 목록을 소유한다. 콜백과 사용자 포인터는 UI 스레드에 남긴다.
+        if (action == UI::MenuAction::Open)
+        {
+            command.m_menuLayout.reset(new (std::nothrow) UI::MenuLayout(m_menuLayout));
+
+            if (!command.m_menuLayout)
+            {
+                m_lastResult = E_OUTOFMEMORY;
+                m_menuOpen = false;
+                StopPan();
+
+                return;
+            }
+        }
+
         command.m_menuAction = action;
         command.m_menuIndex = index;
         command.viewPoint = point;
@@ -153,6 +168,10 @@ namespace D3D11ImageView
             return;
         }
 
+        const UINT id = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_id : 0;
+        const auto callback = m_menuCallback;
+        void* userData = m_menuUserData;
+
         // ReleaseCapture에서 WM_CAPTURECHANGED가 동기적으로 재진입한다.
         m_menuOpen = false;
         PostMenu(activate ? UI::MenuAction::Activate : UI::MenuAction::Close, m_menuHover);
@@ -160,6 +179,11 @@ namespace D3D11ImageView
         if (m_window && GetCapture() == m_window)
         {
             ReleaseCapture();
+        }
+
+        if (id && callback)
+        {
+            callback(userData, id);
         }
     }
 
@@ -648,6 +672,13 @@ namespace D3D11ImageView
 
         if (!m_dragStarted)
         {
+            if (!m_menuEnabled)
+            {
+                StopPan();
+
+                return 0;
+            }
+
             // 팬의 캡처를 그대로 메뉴에 넘겨 창 밖 클릭까지 받는다.
             m_panning = false;
             m_panVelocity.Reset();

@@ -130,6 +130,20 @@ namespace D3D11ImageView
         return m_impl->SetImageVisible(visible);
     }
 
+    // --- 컨텍스트 메뉴 --- //
+    HRESULT ImageView::SetContextMenuEnabled(bool enabled)
+    {
+        return m_impl->SetContextMenuEnabled(enabled);
+    }
+
+    HRESULT ImageView::SetContextMenuItems(
+        std::span<const ContextMenuItem> items,
+        ContextMenuCallback callback,
+        void* userData)
+    {
+        return m_impl->SetContextMenuItems(items, callback, userData);
+    }
+
     // --- ROI 목록 관리 --- //
     HRESULT ImageView::AddROI(const ROIInput& input)
     {

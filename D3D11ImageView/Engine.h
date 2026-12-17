@@ -22,7 +22,7 @@ namespace D3D11ImageView
     class ImageLayer;
     class ROILayer;
     class UILayer;
-    namespace UI { enum class MenuAction; }
+    namespace UI { enum class MenuAction; struct MenuLayout; }
 
 
 
@@ -55,7 +55,7 @@ namespace D3D11ImageView
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
 
-        void OpenContextMenu(Point2D position) noexcept;
+        void OpenContextMenu(Point2D position, const UI::MenuLayout* layout = nullptr) noexcept;
         void CloseContextMenu() noexcept;
         void MenuInput(UI::MenuAction action, int index) noexcept;
 

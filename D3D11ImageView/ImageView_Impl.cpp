@@ -371,6 +371,94 @@ namespace D3D11ImageView
         return PostRenderCommand(std::move(command));
     }
 
+    // --- 컨텍스트 메뉴 --- //
+    HRESULT ImageView_Impl::SetContextMenuEnabled(bool enabled)
+    {
+        const HRESULT ready = CheckReady();
+
+        if (FAILED(ready))
+        {
+            return ready;
+        }
+
+        m_menuEnabled = enabled;
+
+        if (!enabled)
+        {
+            CloseMenu();
+        }
+
+        return S_OK;
+    }
+
+    HRESULT ImageView_Impl::SetContextMenuItems(
+        std::span<const ContextMenuItem> items,
+        ContextMenuCallback callback,
+        void* userData)
+    {
+        const HRESULT ready = CheckReady();
+
+        if (FAILED(ready))
+        {
+            return ready;
+        }
+
+        if (items.size() > UI::MenuLayout::MaxCustom || (!items.empty() && !callback))
+        {
+            return E_INVALIDARG;
+        }
+
+        // 전체 검사가 성공해야 기존 메뉴와 콜백을 교체한다.
+        UI::MenuLayout layout;
+        int next = UI::MenuLayout::BuiltInCount;
+
+        for (const auto& item : items)
+        {
+            if (!item.m_id || !item.m_label || !*item.m_label)
+            {
+                return E_INVALIDARG;
+            }
+
+            for (int i = UI::MenuLayout::BuiltInCount; i < next; ++i)
+            {
+                if (layout.m_entries[i].m_id == item.m_id)
+                {
+                    return E_INVALIDARG;
+                }
+            }
+
+            auto& entry = layout.m_entries[next++];
+            bool hasText = false;
+
+            for (std::size_t i = 0; item.m_label[i]; ++i)
+            {
+                if (i >= UI::MenuEntry::LabelCapacity - 1 || item.m_label[i] < L' ')
+                {
+                    return E_INVALIDARG;
+                }
+
+                entry.m_label[i] = item.m_label[i];
+                hasText |= item.m_label[i] != L' ';
+            }
+
+            if (!hasText)
+            {
+                return E_INVALIDARG;
+            }
+
+            entry.m_id = item.m_id;
+            entry.m_enabled = item.m_enabled;
+            entry.m_visible = true;
+        }
+
+        CloseMenu();
+        m_menuLayout = layout;
+        m_menuCallback = items.empty() ? nullptr : callback;
+        m_menuUserData = items.empty() ? nullptr : userData;
+
+        return S_OK;
+    }
+
     // --- ROI 목록 관리 --- //
     HRESULT ImageView_Impl::PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept
     {
