@@ -14,6 +14,32 @@
 
 namespace D3D11ImageView
 {
+    bool TileCache::TryReadPixel(UINT x, UINT y, PixelSample& pixel) const noexcept
+    {
+        pixel = {};
+
+        if (!HasImage() || x >= m_imageWidth || y >= m_imageHeight)
+        {
+            return false;
+        }
+
+        // 표시 중인 LOD와 무관하게 행 패딩을 포함한 원본 주소를 사용한다.
+        const auto& image = *m_originalImage;
+        const auto* row = image.m_pixels.data() + static_cast<std::size_t>(y) * image.m_stride;
+
+        if (image.m_format == DXGI_FORMAT_R8_UNORM)
+        {
+            pixel = { x, y, true, row[x], row[x], row[x], 255 };
+        }
+        else
+        {
+            const auto* bgra = row + static_cast<std::size_t>(x) * 4;
+            pixel = { x, y, false, bgra[2], bgra[1], bgra[0], bgra[3] };
+        }
+
+        return true;
+    }
+
     HRESULT TileCache::SetImage(
         std::uint32_t width,
         std::uint32_t height,

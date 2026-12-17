@@ -102,6 +102,55 @@ namespace D3D11ImageView
 		}
 	}
 
+    // --- 픽셀 정보 --- //
+    constexpr UINT_PTR InspectorTimer = 0x4950;
+
+    void ImageView_Impl::UpdateInspector(POINT cursor, bool active)
+    {
+        RECT bounds{};
+        Point2D point{ -1, -1 };
+
+        if (active && GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
+        {
+            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+        }
+
+        if (point.m_x == m_inspectorPoint.m_x && point.m_y == m_inspectorPoint.m_y)
+        {
+            return;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::Inspector;
+        command.viewPoint = point;
+        const HRESULT result = PostRenderCommand(std::move(command));
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+
+            return;
+        }
+
+        if (point.m_x < 0)
+        {
+            KillTimer(m_window, InspectorTimer);
+        }
+        else if (m_inspectorPoint.m_x < 0)
+        {
+            TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+            TrackMouseEvent(&tracking);
+
+            // 포커스가 호스트에 있으면 Shift 해제 메시지를 받지 못한다.
+            if (GetFocus() != m_window)
+            {
+                SetTimer(m_window, InspectorTimer, 50, nullptr);
+            }
+        }
+
+        m_inspectorPoint = point;
+    }
+
     // --- 컨텍스트 메뉴 --- //
     void ImageView_Impl::PostMenu(UI::MenuAction action, int index, Point2D point)
     {
@@ -206,94 +255,23 @@ namespace D3D11ImageView
         }
     }
 
-    bool ImageView_Impl::HandleMenuInput(UINT message, WPARAM key, LPARAM location)
+    Point2D ImageView_Impl::MenuPoint(LPARAM location) noexcept
     {
-        switch (message)
+        return { static_cast<double>(GET_X_LPARAM(location)), static_cast<double>(GET_Y_LPARAM(location)) };
+    }
+
+    void ImageView_Impl::HandleMenuKey(WPARAM key)
+    {
+        if (key == VK_ESCAPE || key == VK_RETURN)
         {
-        case WM_CAPTURECHANGED:
-        case WM_SIZE:
-        case WM_DPICHANGED_AFTERPARENT:
-        case WM_DESTROY:
-            CloseMenu();
-
-            return false;
-
-        case WM_KEYDOWN:
-            if (key == VK_ESCAPE || key == VK_RETURN)
-            {
-                CloseMenu(key == VK_RETURN && m_menuHover >= 0);
-            }
-            else if (key == VK_UP || key == VK_DOWN)
-            {
-                m_menuPressed = -1;
-                m_menuHover = m_menuLayout.Next(m_menuHover, key == VK_UP ? -1 : 1);
-                PostMenu(UI::MenuAction::Focus, m_menuHover);
-            }
-
-            return true;
-
-        case WM_RBUTTONDOWN:
-        case WM_RBUTTONDBLCLK:
-        case WM_MBUTTONDOWN:
-            CloseMenu();
-
-            return true;
-
-        case WM_MOUSELEAVE:
-            m_menuHover = -1;
-            PostMenu(UI::MenuAction::Hover);
-
-            return true;
-
-        case WM_MOUSEMOVE:
-        case WM_LBUTTONDOWN:
-        case WM_LBUTTONDBLCLK:
-        case WM_LBUTTONUP:
-            break;
-
-        default:
-            return message >= WM_MOUSEFIRST && message <= WM_MOUSELAST;
+            CloseMenu(key == VK_RETURN && m_menuHover >= 0);
         }
-
-        const Point2D point{
-            static_cast<double>(GET_X_LPARAM(location)),
-            static_cast<double>(GET_Y_LPARAM(location))
-        };
-        const int hit = m_menuLayout.HitTest(point);
-
-        if (message == WM_MOUSEMOVE)
+        else if (key == VK_UP || key == VK_DOWN)
         {
-            if (hit != m_menuHover)
-            {
-                m_menuHover = hit;
-                PostMenu(UI::MenuAction::Hover, hit);
-            }
+            m_menuPressed = -1;
+            m_menuHover = m_menuLayout.Next(m_menuHover, key == VK_UP ? -1 : 1);
+            PostMenu(UI::MenuAction::Focus, m_menuHover);
         }
-        else if (message == WM_LBUTTONUP)
-        {
-            m_menuHover = hit;
-
-            if (hit >= 0 && hit == m_menuPressed)
-            {
-                CloseMenu(true);
-            }
-            else
-            {
-                m_menuPressed = -1;
-                PostMenu(UI::MenuAction::Release, hit);
-            }
-        }
-        else if (!m_menuLayout.Contains(point))
-        {
-            CloseMenu();
-        }
-        else
-        {
-            m_menuPressed = m_menuHover = hit;
-            PostMenu(UI::MenuAction::Press, hit);
-        }
-
-        return true;
     }
 
     // --- 윈도우 수명 · 메시지 진입점 --- //
@@ -306,47 +284,6 @@ namespace D3D11ImageView
 			return DefWindowProcW(m_window, message, wParam, lParam);
 		}
 
-        // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
-        if (m_crosshairEnabled && (message == WM_MOUSEMOVE || message == WM_MOUSELEAVE))
-        {
-            Point2D point{ -1, -1 };
-            POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            RECT bounds{};
-
-            if (message == WM_MOUSEMOVE && GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
-            {
-                point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
-
-                if (m_crosshairPoint.m_x < 0)
-                {
-                    TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
-                    TrackMouseEvent(&tracking);
-                }
-            }
-
-            if (point.m_x != m_crosshairPoint.m_x || point.m_y != m_crosshairPoint.m_y)
-            {
-                const HRESULT result = PostCrosshair(point, m_crosshairColor);
-
-                if (FAILED(result))
-                {
-                    m_lastResult = result;
-                }
-            }
-        }
-
-        if (m_menuOpen && HandleMenuInput(message, wParam, lParam))
-        {
-            return 0;
-        }
-
-        if (m_panning && message == WM_KEYDOWN && wParam == VK_ESCAPE)
-        {
-            CancelInteraction();
-
-            return 0;
-        }
-
 		switch (message)
 		{
 		case WM_PAINT: return OnPaint();
@@ -354,14 +291,12 @@ namespace D3D11ImageView
 		case WM_DPICHANGED_AFTERPARENT: return OnDpiChangedAfterParent();
 		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
 		case WM_LBUTTONDOWN: return OnLButtonDown(lParam);
-		case WM_LBUTTONUP: return OnEditMouse(EditAction::Up, lParam);
-		case WM_LBUTTONDBLCLK:
-			return m_editMode == ROIEditMode::Select
-				? OnLButtonDown(lParam)
-				: OnEditMouse(EditAction::Down, lParam);
+        case WM_LBUTTONUP: return OnLButtonUp(lParam);
+        case WM_LBUTTONDBLCLK: return OnLButtonDown(lParam, true);
+        case WM_MBUTTONDOWN: return OnMButtonDown(wParam, lParam);
 		case WM_RBUTTONDBLCLK:
 		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
-		case WM_MOUSELEAVE: return OnEditMouse(EditAction::Leave, 0);
+		case WM_MOUSELEAVE: return OnMouseLeave();
 		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
 		case WM_RBUTTONUP: return OnRButtonUp(lParam);
 		case WM_CAPTURECHANGED: return OnCaptureChanged();
@@ -370,9 +305,17 @@ namespace D3D11ImageView
 		case WM_SHOWWINDOW: return OnShowWindow(wParam, lParam);
 		case WM_MOUSEWHEEL: return OnMouseWheel(wParam, lParam);
 		case WM_KEYDOWN: return OnKeyDown(wParam, lParam);
+        case WM_KEYUP: return OnKeyUp(wParam, lParam);
+        case WM_TIMER: return OnTimer(wParam, lParam);
 		case WM_ERASEBKGND: return OnEraseBkgnd();
 		case WM_DESTROY: return OnDestroy();
-		default: return DefWindowProcW(m_window, message, wParam, lParam);
+		default:
+            if (m_menuOpen && message >= WM_MOUSEFIRST && message <= WM_MOUSELAST)
+            {
+                return 0;
+            }
+
+            return DefWindowProcW(m_window, message, wParam, lParam);
 		}
 	}
 
@@ -450,6 +393,8 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnSize()
 	{
+        CloseMenu();
+
 		if (FAILED(CheckReady()))
 		{
 			return 0;
@@ -481,6 +426,8 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnDpiChangedAfterParent()
     {
+        CloseMenu();
+
         if (SUCCEEDED(CheckReady()))
         {
             const HRESULT result = RequestRender();
@@ -511,8 +458,30 @@ namespace D3D11ImageView
 		return result;
 	}
 
-    LRESULT ImageView_Impl::OnLButtonDown(LPARAM lParam)
+    LRESULT ImageView_Impl::OnLButtonDown(LPARAM lParam, bool doubleClick)
     {
+        if (m_menuOpen)
+        {
+            const auto point = MenuPoint(lParam);
+
+            if (!m_menuLayout.Contains(point))
+            {
+                CloseMenu();
+            }
+            else
+            {
+                m_menuPressed = m_menuHover = m_menuLayout.HitTest(point);
+                PostMenu(UI::MenuAction::Press, m_menuPressed);
+            }
+
+            return 0;
+        }
+
+        if (doubleClick && m_editMode != ROIEditMode::Select)
+        {
+            return OnEditMouse(EditAction::Down, lParam);
+        }
+
         if (FAILED(CheckReady()))
         {
             return 0;
@@ -574,6 +543,40 @@ namespace D3D11ImageView
         }
     }
 
+    LRESULT ImageView_Impl::OnLButtonUp(LPARAM lParam)
+    {
+        if (!m_menuOpen)
+        {
+            return OnEditMouse(EditAction::Up, lParam);
+        }
+
+        m_menuHover = m_menuLayout.HitTest(MenuPoint(lParam));
+
+        if (m_menuHover >= 0 && m_menuHover == m_menuPressed)
+        {
+            CloseMenu(true);
+        }
+        else
+        {
+            m_menuPressed = -1;
+            PostMenu(UI::MenuAction::Release, m_menuHover);
+        }
+
+        return 0;
+    }
+
+    LRESULT ImageView_Impl::OnMButtonDown(WPARAM wParam, LPARAM lParam)
+    {
+        if (!m_menuOpen)
+        {
+            return DefWindowProcW(m_window, WM_MBUTTONDOWN, wParam, lParam);
+        }
+
+        CloseMenu();
+
+        return 0;
+    }
+
     LRESULT ImageView_Impl::OnEditMouse(EditAction action, LPARAM lParam)
     {
         if (FAILED(CheckReady()) || (m_panning && action != EditAction::Leave) ||
@@ -625,6 +628,13 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
 	{
+        if (m_menuOpen)
+        {
+            CloseMenu();
+
+            return 0;
+        }
+
         if (m_editCapture)
         {
             CancelInteraction();
@@ -671,8 +681,76 @@ namespace D3D11ImageView
 		return 0;
 	}
 
+    void ImageView_Impl::UpdateCrosshair(POINT cursor)
+    {
+        if (!m_crosshairEnabled)
+        {
+            return;
+        }
+
+        // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
+        Point2D point{ -1, -1 };
+        RECT bounds{};
+
+        if (GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
+        {
+            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+
+            if (m_crosshairPoint.m_x < 0)
+            {
+                TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+                TrackMouseEvent(&tracking);
+            }
+        }
+
+        if (point.m_x == m_crosshairPoint.m_x && point.m_y == m_crosshairPoint.m_y)
+        {
+            return;
+        }
+
+        const HRESULT result = PostCrosshair(point, m_crosshairColor);
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
+    }
+
+    LRESULT ImageView_Impl::OnMouseLeave()
+    {
+        UpdateInspector({}, false);
+        UpdateCrosshair({ -1, -1 });
+
+        if (m_menuOpen)
+        {
+            m_menuHover = -1;
+            PostMenu(UI::MenuAction::Hover);
+
+            return 0;
+        }
+
+        return OnEditMouse(EditAction::Leave, 0);
+    }
+
     LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
     {
+        const POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        UpdateInspector(cursor, (wParam & MK_SHIFT) != 0);
+        UpdateCrosshair(cursor);
+
+        if (m_menuOpen)
+        {
+            const int hit = m_menuLayout.HitTest(MenuPoint(lParam));
+
+            if (hit != m_menuHover)
+            {
+                m_menuHover = hit;
+                PostMenu(UI::MenuAction::Hover, hit);
+            }
+
+            return 0;
+        }
+
         if (!m_panning && !m_editCapture)
         {
             TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
@@ -694,7 +772,7 @@ namespace D3D11ImageView
 			}
 			else
 			{
-				UpdatePan({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+				UpdatePan(cursor);
 			}
 		}
 
@@ -703,6 +781,11 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnRButtonUp(LPARAM lParam)
 	{
+        if (m_menuOpen)
+        {
+            return 0;
+        }
+
 		if (FAILED(CheckReady()) || !m_panning || GetCapture() != m_window)
 		{
 			StopPan();
@@ -753,6 +836,8 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnCaptureChanged()
 	{
+        CloseMenu();
+
         if (m_editCapture)
         {
             m_editCapture = false;
@@ -769,6 +854,11 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnMouseWheel(WPARAM wParam, LPARAM lParam)
 	{
+        if (m_menuOpen)
+        {
+            return 0;
+        }
+
         if (m_editCapture)
         {
             return 0;
@@ -821,6 +911,8 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnCancelMode(WPARAM wParam, LPARAM lParam)
 	{
+        UpdateInspector({}, false);
+
 		CancelInteraction();
 
 		return DefWindowProcW(m_window, WM_CANCELMODE, wParam, lParam);
@@ -828,6 +920,8 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnKillFocus(WPARAM wParam, LPARAM lParam)
 	{
+        UpdateInspector({}, false);
+
 		CancelInteraction();
 
 		return DefWindowProcW(m_window, WM_KILLFOCUS, wParam, lParam);
@@ -837,6 +931,7 @@ namespace D3D11ImageView
 	{
 		if (!wParam)
 		{
+            UpdateInspector({}, false);
 			CancelInteraction();
 		}
 		else if (m_ready)
@@ -849,6 +944,28 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnKeyDown(WPARAM wParam, LPARAM lParam)
 	{
+        if (wParam == VK_SHIFT)
+        {
+            POINT cursor{};
+            const bool inside = GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window &&
+                ScreenToClient(m_window, &cursor);
+            UpdateInspector(cursor, inside);
+        }
+
+        if (m_menuOpen)
+        {
+            HandleMenuKey(wParam);
+
+            return 0;
+        }
+
+        if (m_panning && wParam == VK_ESCAPE)
+        {
+            CancelInteraction();
+
+            return 0;
+        }
+
 		if (FAILED(CheckReady()))
 		{
 			return DefWindowProcW(m_window, WM_KEYDOWN, wParam, lParam);
@@ -911,6 +1028,31 @@ namespace D3D11ImageView
 		return 0;
 	}
 
+    LRESULT ImageView_Impl::OnKeyUp(WPARAM wParam, LPARAM lParam)
+    {
+        if (wParam == VK_SHIFT)
+        {
+            UpdateInspector({}, false);
+        }
+
+        return DefWindowProcW(m_window, WM_KEYUP, wParam, lParam);
+    }
+
+    LRESULT ImageView_Impl::OnTimer(WPARAM wParam, LPARAM lParam)
+    {
+        if (wParam != InspectorTimer)
+        {
+            return DefWindowProcW(m_window, WM_TIMER, wParam, lParam);
+        }
+
+        if (!(GetAsyncKeyState(VK_SHIFT) & 0x8000))
+        {
+            UpdateInspector({}, false);
+        }
+
+        return 0;
+    }
+
 	LRESULT ImageView_Impl::OnEraseBkgnd()
 	{
 		return 1;
@@ -918,6 +1060,9 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnDestroy()
 	{
+        UpdateInspector({}, false);
+        CloseMenu();
+
 		CleanupWindow();
 
 		return 0;

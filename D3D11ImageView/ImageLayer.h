@@ -65,6 +65,17 @@ namespace D3D11ImageView
             return m_tileCache.HasImage() || m_imageSRV.Get() != nullptr;
         }
 
+        bool TryReadPixel(Point2D point, PixelSample& pixel) const noexcept
+        {
+            if (!IsVisible() || !(point.m_x >= 0 && point.m_x < m_tileCache.GetImageWidth() &&
+                point.m_y >= 0 && point.m_y < m_tileCache.GetImageHeight()))
+            {
+                return false;
+            }
+
+            return m_tileCache.TryReadPixel(static_cast<UINT>(point.m_x), static_cast<UINT>(point.m_y), pixel);
+        }
+
         [[nodiscard]] std::uint32_t GetImageWidth() const noexcept
         {
             return m_imageWidth;

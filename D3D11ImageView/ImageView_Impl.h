@@ -186,6 +186,7 @@ namespace D3D11ImageView
                 SetROIEditMode,
                 SetROIChangeCallback,
                 EditROI,
+                Inspector,
                 Crosshair,
                 MenuInput
             };
@@ -315,11 +316,13 @@ namespace D3D11ImageView
         void UpdatePan(POINT current);
 
         // --- 메뉴 입력 --- //
+        void UpdateInspector(POINT cursor, bool active);
         HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
         void CloseMenu(bool activate = false);
         void PostMenu(UI::MenuAction action, int index = -1, Point2D point = {});
-        bool HandleMenuInput(UINT message, WPARAM key, LPARAM location);
+        static Point2D MenuPoint(LPARAM location) noexcept;
+        void HandleMenuKey(WPARAM key);
 
         // --- 렌더 요청 --- //
         HRESULT QueueRender() noexcept;
@@ -341,7 +344,11 @@ namespace D3D11ImageView
         bool m_editCapture = false;
         LRESULT OnEditMouse(EditAction action, LPARAM lParam);
         void ReleaseEditCapture() noexcept;
-        LRESULT OnLButtonDown(LPARAM lParam);
+        LRESULT OnLButtonDown(LPARAM lParam, bool doubleClick = false);
+        LRESULT OnLButtonUp(LPARAM lParam);
+        LRESULT OnMButtonDown(WPARAM wParam, LPARAM lParam);
+        void UpdateCrosshair(POINT cursor);
+        LRESULT OnMouseLeave();
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);
         LRESULT OnRButtonUp(LPARAM lParam);
@@ -351,6 +358,8 @@ namespace D3D11ImageView
         LRESULT OnKillFocus(WPARAM wParam, LPARAM lParam);
         LRESULT OnShowWindow(WPARAM wParam, LPARAM lParam);
         LRESULT OnKeyDown(WPARAM wParam, LPARAM lParam);
+        LRESULT OnKeyUp(WPARAM wParam, LPARAM lParam);
+        LRESULT OnTimer(WPARAM wParam, LPARAM lParam);
         LRESULT OnEraseBkgnd();
         LRESULT OnDestroy();
     private:
@@ -369,6 +378,7 @@ namespace D3D11ImageView
         bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
 
         // --- 메뉴 입력 --- //
+        Point2D m_inspectorPoint{ -1, -1 };
         static constexpr D2D1_COLOR_F DefaultCrosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
         D2D1_COLOR_F m_crosshairColor = DefaultCrosshairColor;
         bool m_crosshairEnabled = false;

@@ -481,6 +481,14 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    void Engine::SetInspector(Point2D point) noexcept
+    {
+        if (m_uiLayer)
+        {
+            m_uiLayer->SetInspector(point, m_imageLayer);
+        }
+    }
+
     void Engine::SetCrosshair(Point2D point, D2D1_COLOR_F color) noexcept
     {
         if (m_uiLayer)

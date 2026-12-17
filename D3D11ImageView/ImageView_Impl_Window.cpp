@@ -62,6 +62,7 @@ namespace D3D11ImageView
 
         m_editMode = ROIEditMode::Select;
         m_editCapture = false;
+        m_inspectorPoint = { -1, -1 };
         m_crosshairEnabled = false;
         m_crosshairColor = DefaultCrosshairColor;
         m_crosshairPoint = { -1, -1 };

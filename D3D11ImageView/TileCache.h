@@ -17,7 +17,14 @@
 
 namespace D3D11ImageView
 {
-	class TileCache
+    struct PixelSample
+    {
+        UINT x{}, y{};
+        bool gray{};
+        BYTE r{}, g{}, b{}, a{};
+    };
+
+    class TileCache
 	{
 	public:
 		// 경계 필터링용 여유 픽셀을 제외한 원본 이미지 영역의 크기
@@ -133,6 +140,8 @@ namespace D3D11ImageView
 
         // 원본은 별도로 유지한다. 캐시가 소유한 CPU 축소본의 용량을 집계한다.
         [[nodiscard]] std::uint64_t GetCpuLodBytes() const noexcept;
+        bool TryReadPixel(UINT x, UINT y, PixelSample& pixel) const noexcept;
+
         [[nodiscard]] std::uint64_t GetOriginalImageBytes() const noexcept;
         void SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept { m_cpuLodBudgetBytes = bytes; }
         [[nodiscard]] std::uint64_t GetCpuLodBudgetBytes() const noexcept { return m_cpuLodBudgetBytes; }
