@@ -7,6 +7,8 @@
 #include "Layer.h"
 #include "ROIData.h"
 
+#include <optional> // for std::optional
+#include <cstddef> // for std::size_t
 #include <vector> // for std::vector
 
 namespace D3D11ImageView
@@ -40,15 +42,47 @@ namespace D3D11ImageView
             double dpiScale,
             double toleranceDip = 4.0) const noexcept;
 
+        HRESULT Edit(const EditRequest& request, const Camera& camera, Point2D point, double dpi, ROIId& flags) noexcept;
+
         // --- 선택 상태 ---
         HRESULT SetSelectedROI(ROIId id) noexcept;
         [[nodiscard]] ROIId GetSelectedROI() const noexcept;
 
     private:
         // --- 선택 표시 그리기 ---
-        void DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint);
+        void DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint, bool active = false);
 
     private:
+        enum class Drag { None, Create, Move, Resize, Vertex, Polygon };
+        struct Change
+        {
+            std::size_t m_index;
+            std::optional<ROIData> m_before;
+            std::optional<ROIData> m_after;
+            ROIId m_previous;
+            ROIId m_next;
+        };
+
+        void CancelEdit() noexcept;
+        void ResetHistory() noexcept;
+        HRESULT Commit(std::size_t index, const ROIData* next);
+        void Apply(const Change& change, bool forward);
+        HRESULT HandleEdit(const EditRequest& request, const Camera& camera, Point2D point, double dpi, ROIId& flags);
+        void Preview(const FrameContext& frame);
+
+        ROIEditMode m_mode = ROIEditMode::Select;
+        Drag m_drag = Drag::None;
+        ROIData m_preview{};
+        Point2D m_anchor{}, m_cursor{};
+        std::size_t m_index = 0;
+        int m_edges = 0;
+        std::optional<std::size_t> m_vertex;
+        ROIId m_nextId = 1;
+        ROIVisitor m_listener = nullptr;
+        void* m_user = nullptr;
+        std::vector<Change> m_history;
+        std::size_t m_position = 0;
+
         // --- ROI 데이터 ---
 
         // 등록 순서로 그리며, 뒤쪽 항목을 위에 표시한다.

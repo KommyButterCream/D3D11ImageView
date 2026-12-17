@@ -109,7 +109,6 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
 
-
         // --- ROI 목록 관리 --- //
         // 입력은 반환 전에 DLL 소유 데이터로 복사한다.
         // 렌더 스레드의 처리 결과까지 기다리며 화면 표시 완료를 뜻하지 않는다.
@@ -119,6 +118,14 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ClearROIs();
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetSelectedROI(ROIId id);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetSelectedROI(ROIId& id);
+
+        // 편집은 기본적으로 꺼져 있다. 외부 목록 변경 시 편집 이력을 비운다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIEditMode(ROIEditMode mode);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Undo();
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Redo();
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetROIHistory(bool& canUndo, bool& canRedo);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
 
         // --- 카메라 · 애니메이션 --- //
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;

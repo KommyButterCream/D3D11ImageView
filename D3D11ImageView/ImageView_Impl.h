@@ -80,6 +80,14 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT SetSelectedROI(ROIId id);
         [[nodiscard]] HRESULT GetSelectedROI(ROIId& id);
 
+        // 편집은 기본적으로 꺼져 있다. 외부 목록 변경 시 편집 이력을 비운다.
+        [[nodiscard]] HRESULT SetROIEditMode(ROIEditMode mode);
+        [[nodiscard]] HRESULT Undo();
+        [[nodiscard]] HRESULT Redo();
+        [[nodiscard]] HRESULT GetROIHistory(bool& canUndo, bool& canRedo);
+        [[nodiscard]] HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
+        [[nodiscard]] HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
+
         // --- 카메라 · 애니메이션 --- //
         HRESULT FitImage() noexcept;
         HRESULT ActualSize() noexcept;
@@ -87,6 +95,7 @@ namespace D3D11ImageView
         HRESULT PanBy(Point2D viewDelta) noexcept;
         HRESULT SetZoomAnimationEnabled(bool enabled) noexcept;
         HRESULT SetPanInertiaEnabled(bool enabled) noexcept;
+
         // --- 렌더 요청 --- //
         HRESULT RequestRender() noexcept;
 
@@ -153,7 +162,8 @@ namespace D3D11ImageView
                 ClearROIs,
                 SetSelectedROI,
                 GetSelectedROI,
-                SelectROIAt
+                SelectROIAt,
+                EditROI
             };
 
             Type type = Type::Resize;
@@ -206,6 +216,7 @@ namespace D3D11ImageView
             std::unique_ptr<ROIData> m_roiData;
 
             // 삭제하거나 선택할 ROI의 ID다.
+            EditRequest m_edit{};
             ROIId m_roiId = InvalidROIId;
         };
 
@@ -286,6 +297,11 @@ namespace D3D11ImageView
         LRESULT OnSize();
         LRESULT OnDpiChangedAfterParent();
         LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
+        ROIEditMode m_editMode = ROIEditMode::Select;
+        bool m_editCapture = false;
+        LRESULT OnEditMouse(EditAction action, LPARAM lParam);
+        void ReleaseEditCapture() noexcept;
+        HRESULT SendEdit(EditRequest request, ROIId* flags = nullptr) noexcept;
         LRESULT OnLButtonDown(LPARAM lParam);
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);

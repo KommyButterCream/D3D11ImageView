@@ -23,6 +23,20 @@ namespace D3D11ImageView
 
 	void ImageView_Impl::CancelInteraction() noexcept
 	{
+        ReleaseEditCapture();
+
+        if (m_editMode != ROIEditMode::Select && SUCCEEDED(CheckReady()))
+        {
+            RenderCommand cancel{};
+            cancel.type = RenderCommand::Type::EditROI;
+            cancel.m_edit.m_action = EditAction::Cancel;
+            const HRESULT hr = PostRenderCommand(std::move(cancel));
+            if (FAILED(hr))
+            {
+                m_lastResult = hr;
+            }
+        }
+
 		StopPan();
 
 		if (FAILED(CheckReady()))
@@ -88,6 +102,9 @@ namespace D3D11ImageView
 		case WM_DPICHANGED_AFTERPARENT: return OnDpiChangedAfterParent();
 		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
 		case WM_LBUTTONDOWN: return OnLButtonDown(lParam);
+        case WM_LBUTTONUP: return OnEditMouse(EditAction::Up, lParam);
+        case WM_LBUTTONDBLCLK: return m_editMode == ROIEditMode::Select ? OnLButtonDown(lParam) : OnEditMouse(EditAction::DoubleClick, lParam);
+		case WM_RBUTTONDBLCLK:
 		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
 		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
 		case WM_RBUTTONUP: return OnRButtonUp(lParam);
@@ -253,6 +270,11 @@ namespace D3D11ImageView
             return 0;
         }
 
+        if (m_editMode != ROIEditMode::Select)
+        {
+            return OnEditMouse(EditAction::Down, lParam);
+        }
+
         const UINT dpi = GetDpiForWindow(m_window);
         if (dpi == 0)
         {
@@ -279,8 +301,74 @@ namespace D3D11ImageView
         return 0;
     }
 
+    void ImageView_Impl::ReleaseEditCapture() noexcept
+    {
+        if (!m_editCapture)
+        {
+            return;
+        }
+
+        m_editCapture = false;
+
+        if (GetCapture() == m_window)
+        {
+            ReleaseCapture();
+        }
+    }
+
+    LRESULT ImageView_Impl::OnEditMouse(EditAction action, LPARAM lParam)
+    {
+        if (FAILED(CheckReady()) || m_panning || m_editMode == ROIEditMode::Select ||
+            (action == EditAction::Up && !m_editCapture))
+        {
+            return 0;
+        }
+
+        const UINT dpi = GetDpiForWindow(m_window);
+        if (!dpi)
+        {
+            return 0;
+        }
+
+        if (action == EditAction::Down || action == EditAction::DoubleClick)
+        {
+            SetCapture(m_window);
+            if (GetCapture() != m_window || FAILED(CheckReady()))
+            {
+                return 0;
+            }
+
+            m_editCapture = true;
+        }
+
+        RenderCommand command{};
+        command.type = RenderCommand::Type::EditROI;
+        command.m_edit.m_action = action;
+        command.viewPoint = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
+        command.m_dpiScale = static_cast<double>(dpi) / 96.0;
+
+        const HRESULT result = PostRenderCommand(std::move(command));
+       
+		if (action == EditAction::Up || FAILED(result))
+        {
+            ReleaseEditCapture();
+        }
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
+
+        return 0;
+    }
+
 	LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
 	{
+        if (m_editCapture)
+        {
+            CancelInteraction();
+        }
+
 		if (FAILED(CheckReady()))
 		{
 			return 0;
@@ -295,6 +383,7 @@ namespace D3D11ImageView
 		}
 
 		SetCapture(m_window);
+
 		if (GetCapture() != m_window)
 		{
 			return 0;
@@ -322,6 +411,10 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
 	{
+        if (!m_panning && (m_editCapture || m_editMode == ROIEditMode::Polygon))
+        {
+            return OnEditMouse(EditAction::Move, lParam);
+        }
 		if (m_panning)
 		{
 			if (GetCapture() != m_window || !(wParam & MK_RBUTTON))
@@ -372,6 +465,12 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnCaptureChanged()
 	{
+        if (m_editCapture)
+        {
+            m_editCapture = false;
+            CancelInteraction();
+        }
+
 		if (m_panning)
 		{
 			CancelInteraction();
@@ -382,6 +481,11 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnMouseWheel(WPARAM wParam, LPARAM lParam)
 	{
+        if (m_editCapture)
+        {
+            return 0;
+        }
+
 		if (FAILED(CheckReady()))
 		{
 			return 0;
@@ -464,6 +568,33 @@ namespace D3D11ImageView
 
 		HRESULT result = S_OK;
 
+        if (m_editMode != ROIEditMode::Select && !(lParam & (static_cast<LPARAM>(1) << 30)))
+        {
+            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            if (wParam == VK_ESCAPE || (wParam == VK_RETURN && m_editMode == ROIEditMode::Polygon) ||
+                wParam == VK_DELETE ||
+                (ctrl && (wParam == 'Z' || wParam == 'Y')))
+            {
+                ReleaseEditCapture();
+
+                RenderCommand edit{};
+                edit.type = RenderCommand::Type::EditROI;
+                edit.m_edit.m_action = wParam == VK_ESCAPE ? EditAction::Cancel :
+                    wParam == VK_RETURN ? EditAction::Finish :
+                    wParam == VK_DELETE ? EditAction::Delete :
+                    wParam == 'Z' ? EditAction::Undo : EditAction::Redo;
+
+                result = PostRenderCommand(std::move(edit));
+
+                if (FAILED(result))
+                {
+                    m_lastResult = result;
+                }
+
+                return 0;
+            }
+        }
+
 		if (wParam == 'F')
 		{
 			result = FitImage();
@@ -509,5 +640,4 @@ namespace D3D11ImageView
 
 		return 0;
 	}
-
 }

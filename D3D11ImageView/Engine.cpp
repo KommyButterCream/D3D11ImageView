@@ -532,6 +532,20 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    HRESULT Engine::EditROI(const EditRequest& request, Point2D point, double dpi, ROIId& flags) noexcept
+    {
+        if (!m_roiLayer)
+        {
+            return E_UNEXPECTED;
+        }
+        if (request.m_action == EditAction::Down)
+        {
+            StopAnimation();
+        }
+
+        return m_roiLayer->Edit(request, m_camera, point, dpi, flags);
+    }
+
     HRESULT Engine::SelectROIAt(Point2D viewPoint, double dpiScale) noexcept
     {
         if (m_roiLayer == nullptr)

@@ -193,4 +193,33 @@ namespace D3D11ImageView
         return m_impl->RequestRender();
     }
 
+    HRESULT ImageView::SetROIEditMode(ROIEditMode mode)
+    {
+        return m_impl->SetROIEditMode(mode);
+    }
+
+    HRESULT ImageView::Undo()
+    {
+        return m_impl->Undo();
+    }
+
+    HRESULT ImageView::Redo()
+    {
+        return m_impl->Redo();
+    }
+
+    HRESULT ImageView::GetROIHistory(bool& canUndo, bool& canRedo)
+    {
+        return m_impl->GetROIHistory(canUndo, canRedo);
+    }
+
+    HRESULT ImageView::SetROIChangeCallback(ROIVisitor callback, void* userData)
+    {
+        return m_impl->SetROIChangeCallback(callback, userData);
+    }
+
+    HRESULT ImageView::ReadROI(ROIId id, ROIVisitor callback, void* userData)
+    {
+        return m_impl->ReadROI(id, callback, userData);
+    }
 }

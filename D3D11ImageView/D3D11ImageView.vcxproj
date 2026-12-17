@@ -167,6 +167,7 @@
     <ClCompile Include="ROIData.cpp" />
     <ClCompile Include="ROIHitTest.cpp" />
     <ClCompile Include="ROILayer.cpp" />
+    <ClCompile Include="ROILayer_Edit.cpp" />
     <ClCompile Include="ROIValidation.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />

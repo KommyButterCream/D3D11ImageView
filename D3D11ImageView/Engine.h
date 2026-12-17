@@ -20,6 +20,7 @@ namespace D3D11ImageView
 {
     class ImageLayer;
     class ROILayer;
+    struct EditRequest;
     struct ROIData;
 
     // DLL 내부 렌더러다. 외부 프로그램은 ImageView를 통해 사용한다.
@@ -59,6 +60,7 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT ClearROIs() noexcept;
         [[nodiscard]] HRESULT SetSelectedROI(ROIId id) noexcept;
         [[nodiscard]] HRESULT GetSelectedROI(ROIId& id) const noexcept;
+        HRESULT EditROI(const EditRequest& request, Point2D point, double dpi, ROIId& flags) noexcept;
         [[nodiscard]] HRESULT SelectROIAt(Point2D viewPoint, double dpiScale) noexcept;
 
         // 반환값이 true이면 애니메이션을 위해 다음 프레임도 필요

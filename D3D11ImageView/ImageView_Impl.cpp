@@ -812,4 +812,77 @@ namespace D3D11ImageView
         }
     }
 
+    HRESULT ImageView_Impl::SetROIEditMode(ROIEditMode mode)
+    {
+        EditRequest request{};
+        request.m_action = EditAction::Mode;
+        request.m_mode = mode;
+        const HRESULT result = SendEdit(request);
+
+        if (SUCCEEDED(result))
+        {
+            m_editMode = mode;
+            ReleaseEditCapture();
+        }
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::Undo()
+    {
+        EditRequest request{};
+        request.m_action = EditAction::Undo;
+
+        return SendEdit(request);
+    }
+
+    HRESULT ImageView_Impl::Redo()
+    {
+        EditRequest request{};
+        request.m_action = EditAction::Redo;
+
+        return SendEdit(request);
+    }
+
+    HRESULT ImageView_Impl::GetROIHistory(bool& canUndo, bool& canRedo)
+    {
+        EditRequest request{};
+        request.m_action = EditAction::History;
+        ROIId flags = 0;
+        const HRESULT result = SendEdit(request, &flags);
+        canUndo = (flags & 1) != 0;
+        canRedo = (flags & 2) != 0;
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::SetROIChangeCallback(ROIVisitor callback, void* userData)
+    {
+        EditRequest request{};
+        request.m_action = EditAction::Listen;
+        request.m_visitor = callback;
+        request.m_user = userData;
+
+        return SendEdit(request);
+    }
+
+    HRESULT ImageView_Impl::ReadROI(ROIId id, ROIVisitor callback, void* userData)
+    {
+        EditRequest request{};
+        request.m_action = EditAction::Read;
+        request.m_id = id;
+        request.m_visitor = callback;
+        request.m_user = userData;
+
+        return SendEdit(request);
+    }
+
+    HRESULT ImageView_Impl::SendEdit(EditRequest request, ROIId* flags) noexcept
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::EditROI;
+        command.m_edit = request;
+
+        return PostRenderCommandAndWait(std::move(command), flags);
+    }
 }

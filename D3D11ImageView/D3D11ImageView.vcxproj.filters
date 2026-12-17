@@ -124,4 +124,5 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
   </ItemGroup>
+  <ItemGroup><ClCompile Include="ROILayer_Edit.cpp"><Filter>소스 파일</Filter></ClCompile></ItemGroup>
 </Project>

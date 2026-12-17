@@ -60,7 +60,11 @@ namespace D3D11ImageView
         // 인스턴스별 클래스로 등록해 DLL 언로드 전에 확실히 해제할 수 있게 한다.
         std::swprintf(m_className, 96, L"D3D11ImageView.ImageView.%p", static_cast<void*>(this));
 
+        m_editMode = ROIEditMode::Select;
+        m_editCapture = false;
+
         WNDCLASSEXW description{};
+        description.style = CS_DBLCLKS;
         description.cbSize = sizeof(description);
         description.hInstance = m_module;
         description.lpfnWndProc = WindowProc;

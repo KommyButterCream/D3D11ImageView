@@ -35,7 +35,7 @@ namespace D3D11ImageView
             return E_UNEXPECTED;
         }
 
-        if (!IsVisible() || m_items.empty())
+        if (!IsVisible() || (m_items.empty() && m_drag == Drag::None))
         {
             return S_OK;
         }
@@ -68,8 +68,11 @@ namespace D3D11ImageView
         constexpr float selectedMinStrokeWidthDip = 3.0f;
 
         // 순서대로 ROIData 를 렌더링 한다.
-        for (const auto& item : m_items)
+        for (std::size_t i = 0; i < m_items.size(); ++i)
         {
+            const auto& item = i == m_index && (m_drag == Drag::Move || m_drag == Drag::Resize || m_drag == Drag::Vertex)
+                ? m_preview : m_items[i];
+
             if (!item.m_visible)
             {
                 continue;
@@ -158,7 +161,7 @@ namespace D3D11ImageView
 
                     for (std::size_t index = 0; index < polygonView.Size(); ++index)
                     {
-                        DrawSelectionHandle(frameContext, { points[index].x, points[index].y });
+                        DrawSelectionHandle(frameContext, { points[index].x, points[index].y }, m_vertex == index);
                     }
                 }
             }
@@ -168,12 +171,17 @@ namespace D3D11ImageView
             }
         }
 
+        Preview(frameContext);
+
         return S_OK;
     }
 
     void ROILayer::Shutdown() noexcept
     {
         ClearROIs();
+        m_listener = nullptr;
+        m_user = nullptr;
+        m_mode = ROIEditMode::Select;
         m_brush.Reset();
         m_initialized = false;
     }
@@ -201,6 +209,13 @@ namespace D3D11ImageView
         try
         {
             m_items.push_back(std::move(data));
+
+            ResetHistory();
+
+            if (m_items.back().m_id >= m_nextId && m_nextId != 0)
+            {
+                m_nextId = m_items.back().m_id + 1;
+            }
 
             return S_OK;
         }
@@ -238,6 +253,8 @@ namespace D3D11ImageView
             }
 
             // 일치하는 것을 찾으면 소유권 이전
+            ResetHistory();
+
             item = std::move(data);
 
             // 숨겨졌거나 선택할 수 없게 변경된 항목은 선택을 해제
@@ -272,6 +289,8 @@ namespace D3D11ImageView
             }
 
             // 일치하는 것을 찾으면 아이템 삭제, 그리기 순서는 유지
+            ResetHistory();
+
             m_items.erase(iterator);
 
             if (m_selectedId == id)
@@ -287,6 +306,8 @@ namespace D3D11ImageView
 
     void ROILayer::ClearROIs() noexcept
     {
+        ResetHistory();
+
         m_items.clear();
         m_selectedId = InvalidROIId;
     }
@@ -375,6 +396,8 @@ namespace D3D11ImageView
 
         if (id == InvalidROIId)
         {
+            CancelEdit();
+
             const bool changed = m_selectedId != InvalidROIId;
             m_selectedId = InvalidROIId;
 
@@ -398,6 +421,7 @@ namespace D3D11ImageView
                 return S_FALSE;
             }
 
+            CancelEdit();
             m_selectedId = id;
 
             return S_OK;
@@ -411,7 +435,7 @@ namespace D3D11ImageView
         return m_selectedId;
     }
 
-    void ROILayer::DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint)
+    void ROILayer::DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint, bool active)
     {
         const auto& camera = frameContext.m_camera;
 
@@ -449,7 +473,7 @@ namespace D3D11ImageView
             0.1f, 0.1f, 0.1f, 1.0f
         };
 
-        m_brush->SetColor(fillColor);
+        m_brush->SetColor(active ? D2D1_COLOR_F{ 1.0f, 0.45f, 0.0f, 1.0f } : fillColor);
 
         ShapeDrawing::FillRectangle(
             frameContext,

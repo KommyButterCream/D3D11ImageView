@@ -614,6 +614,26 @@ namespace D3D11ImageView
                     break;
                 }
 
+                case RenderCommand::Type::EditROI:
+                {
+                    ROIId flags = 0;
+                    const HRESULT editResult = m_engine.EditROI(command.m_edit, command.viewPoint, command.m_dpiScale, flags);
+                   
+                    if (command.completion)
+                    {
+                        command.completion->m_selectedROIId = flags;
+
+                        CompleteRenderCommand(command, editResult);
+
+                        result = S_OK;
+                    }
+                    else
+                    {
+                        result = editResult;
+                    }
+                    break;
+                }
+
                 case RenderCommand::Type::SelectROIAt:
                     result = m_engine.SelectROIAt(command.viewPoint, command.m_dpiScale);
                     break;
