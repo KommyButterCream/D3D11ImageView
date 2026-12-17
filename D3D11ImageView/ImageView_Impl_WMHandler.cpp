@@ -29,7 +29,7 @@ namespace D3D11ImageView
         {
             RenderCommand cancel{};
             cancel.type = RenderCommand::Type::EditROI;
-            cancel.m_edit.m_action = EditAction::Cancel;
+            cancel.m_action = EditAction::Cancel;
             const HRESULT hr = PostRenderCommand(std::move(cancel));
             if (FAILED(hr))
             {
@@ -103,7 +103,7 @@ namespace D3D11ImageView
 		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
 		case WM_LBUTTONDOWN: return OnLButtonDown(lParam);
         case WM_LBUTTONUP: return OnEditMouse(EditAction::Up, lParam);
-        case WM_LBUTTONDBLCLK: return m_editMode == ROIEditMode::Select ? OnLButtonDown(lParam) : OnEditMouse(EditAction::DoubleClick, lParam);
+        case WM_LBUTTONDBLCLK: return m_editMode == ROIEditMode::Select ? OnLButtonDown(lParam) : OnEditMouse(EditAction::Down, lParam);
 		case WM_RBUTTONDBLCLK:
 		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
 		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
@@ -330,7 +330,7 @@ namespace D3D11ImageView
             return 0;
         }
 
-        if (action == EditAction::Down || action == EditAction::DoubleClick)
+        if (action == EditAction::Down)
         {
             SetCapture(m_window);
             if (GetCapture() != m_window || FAILED(CheckReady()))
@@ -343,7 +343,7 @@ namespace D3D11ImageView
 
         RenderCommand command{};
         command.type = RenderCommand::Type::EditROI;
-        command.m_edit.m_action = action;
+        command.m_action = action;
         command.viewPoint = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
         command.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
@@ -411,10 +411,11 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
 	{
-        if (!m_panning && (m_editCapture || m_editMode == ROIEditMode::Polygon))
+        if (!m_panning && m_editCapture)
         {
             return OnEditMouse(EditAction::Move, lParam);
         }
+
 		if (m_panning)
 		{
 			if (GetCapture() != m_window || !(wParam & MK_RBUTTON))
@@ -570,19 +571,13 @@ namespace D3D11ImageView
 
         if (m_editMode != ROIEditMode::Select && !(lParam & (static_cast<LPARAM>(1) << 30)))
         {
-            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-            if (wParam == VK_ESCAPE || (wParam == VK_RETURN && m_editMode == ROIEditMode::Polygon) ||
-                wParam == VK_DELETE ||
-                (ctrl && (wParam == 'Z' || wParam == 'Y')))
+            if (wParam == VK_ESCAPE || wParam == VK_DELETE)
             {
                 ReleaseEditCapture();
 
                 RenderCommand edit{};
                 edit.type = RenderCommand::Type::EditROI;
-                edit.m_edit.m_action = wParam == VK_ESCAPE ? EditAction::Cancel :
-                    wParam == VK_RETURN ? EditAction::Finish :
-                    wParam == VK_DELETE ? EditAction::Delete :
-                    wParam == 'Z' ? EditAction::Undo : EditAction::Redo;
+                edit.m_action = wParam == VK_ESCAPE ? EditAction::Cancel : EditAction::Delete;
 
                 result = PostRenderCommand(std::move(edit));
 

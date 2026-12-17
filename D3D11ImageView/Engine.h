@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ROI.h"
 
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
 #include <dxgi1_3.h>    // for IDXGISwapChain2
@@ -20,8 +21,8 @@ namespace D3D11ImageView
 {
     class ImageLayer;
     class ROILayer;
-    struct EditRequest;
-    struct ROIData;
+
+
 
     // DLL 내부 렌더러다. 외부 프로그램은 ImageView를 통해 사용한다.
 	class Engine
@@ -54,13 +55,16 @@ namespace D3D11ImageView
 
         // --- ROI 목록 관리 ---
         // 검증·복사가 완료된 데이터를 렌더 스레드에서 전달한다.
-        [[nodiscard]] HRESULT AddROI(ROIData&& data) noexcept;
-        [[nodiscard]] HRESULT UpdateROI(ROIData&& data) noexcept;
+        [[nodiscard]] HRESULT AddROI(ROIInfo&& data) noexcept;
+        [[nodiscard]] HRESULT UpdateROI(ROIInfo&& data) noexcept;
         [[nodiscard]] HRESULT RemoveROI(ROIId id) noexcept;
         [[nodiscard]] HRESULT ClearROIs() noexcept;
         [[nodiscard]] HRESULT SetSelectedROI(ROIId id) noexcept;
         [[nodiscard]] HRESULT GetSelectedROI(ROIId& id) const noexcept;
-        HRESULT EditROI(const EditRequest& request, Point2D point, double dpi, ROIId& flags) noexcept;
+        HRESULT QueryROI(ROIQuery query, ROIId id, ROIVisitor visitor, void* user) noexcept;
+        HRESULT SetROIEditMode(ROIEditMode mode) noexcept;
+        HRESULT SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept;
+        HRESULT EditROI(EditAction action, Point2D point, double dpi) noexcept;
         [[nodiscard]] HRESULT SelectROIAt(Point2D viewPoint, double dpiScale) noexcept;
 
         // 반환값이 true이면 애니메이션을 위해 다음 프레임도 필요

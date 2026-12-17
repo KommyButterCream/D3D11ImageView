@@ -164,11 +164,9 @@
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
-    <ClCompile Include="ROIData.cpp" />
-    <ClCompile Include="ROIHitTest.cpp" />
+    <ClCompile Include="ROI.cpp" />
     <ClCompile Include="ROILayer.cpp" />
     <ClCompile Include="ROILayer_Edit.cpp" />
-    <ClCompile Include="ROIValidation.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />
     <ClCompile Include="TileCache_Parallel.cpp" />
@@ -181,11 +179,9 @@
     <ClInclude Include="ImageLayer.h" />
     <ClInclude Include="ImageShaderSource.h" />
     <ClInclude Include="Layer.h" />
-    <ClInclude Include="ROIData.h" />
-    <ClInclude Include="ROIHitTest.h" />
+    <ClInclude Include="ROI.h" />
     <ClInclude Include="ROILayer.h" />
     <ClInclude Include="ROITypes.h" />
-    <ClInclude Include="ROIValidation.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
     <ClInclude Include="TexturePoolTypes.h" />

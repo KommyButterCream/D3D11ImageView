@@ -49,6 +49,11 @@ namespace D3D11ImageView
         return m_impl->GetLastResult();
     }
 
+    std::uint64_t ImageView::GetPresentedFrameCount() const noexcept
+    {
+        return m_impl->GetPresentedFrameCount();
+    }
+
     HRESULT ImageView::SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept
     {
         return m_impl->SetRenderErrorCallback(callback, userData);
@@ -198,21 +203,6 @@ namespace D3D11ImageView
         return m_impl->SetROIEditMode(mode);
     }
 
-    HRESULT ImageView::Undo()
-    {
-        return m_impl->Undo();
-    }
-
-    HRESULT ImageView::Redo()
-    {
-        return m_impl->Redo();
-    }
-
-    HRESULT ImageView::GetROIHistory(bool& canUndo, bool& canRedo)
-    {
-        return m_impl->GetROIHistory(canUndo, canRedo);
-    }
-
     HRESULT ImageView::SetROIChangeCallback(ROIVisitor callback, void* userData)
     {
         return m_impl->SetROIChangeCallback(callback, userData);
@@ -220,6 +210,16 @@ namespace D3D11ImageView
 
     HRESULT ImageView::ReadROI(ROIId id, ROIVisitor callback, void* userData)
     {
-        return m_impl->ReadROI(id, callback, userData);
+        return m_impl->QueryROI(ROIQuery::Single, id, callback, userData);
+    }
+
+    HRESULT ImageView::ReadSelectedROI(ROIVisitor callback, void* userData)
+    {
+        return m_impl->QueryROI(ROIQuery::Selected, 0, callback, userData);
+    }
+
+    HRESULT ImageView::ReadAllROIs(ROIVisitor callback, void* userData)
+    {
+        return m_impl->QueryROI(ROIQuery::All, 0, callback, userData);
     }
 }

@@ -13,6 +13,9 @@
 // --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint8_t, std::uint64_t
 #include <memory>  // for std::unique_ptr
+#include <vector> // for std::vector
+#include <utility> // for std::move
+#include <new> // for std::bad_alloc
 #include <span>    // for std::span
 
 namespace D3D11ImageView
@@ -46,6 +49,8 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;
         // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
+        // 객체 수명 동안 새 공유 풀 영상으로 Present에 성공한 횟수다. 같은 영상의 재출력은 제외한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API std::uint64_t GetPresentedFrameCount() const noexcept;
 
         // Create 전에 등록하며 nullptr로 해제한다. Destroy 후 재생성할 때는 다시 등록한다.
         // 렌더 루프가 오류로 종료되면 렌더 스레드에서 한 번 호출한다.
@@ -119,13 +124,91 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetSelectedROI(ROIId id);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetSelectedROI(ROIId& id);
 
-        // 편집은 기본적으로 꺼져 있다. 외부 목록 변경 시 편집 이력을 비운다.
+        // 편집은 기본적으로 꺼져 있다. 외부에서 목록을 변경하면 진행 중인 드래그를 취소한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIEditMode(ROIEditMode mode);
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Undo();
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT Redo();
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetROIHistory(bool& canUndo, bool& canRedo);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadSelectedROI(ROIVisitor callback, void* userData);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadAllROIs(ROIVisitor callback, void* userData);
+
+        HRESULT GetSelectedROIId(ROIId& id)
+        {
+            return GetSelectedROI(id);
+        }
+
+        // 조회 성공 시에만 출력값을 교체한다. 선택이 없으면 S_FALSE를 반환한다.
+
+        HRESULT GetROI(ROIId id, ROIInfo& output)
+        {
+            Snapshot copy;
+            const HRESULT hr = ReadROI(id, Snapshot::Receive, &copy);
+
+            return copy.Take(hr, output);
+        }
+
+        HRESULT GetSelectedROI(ROIInfo& output)
+        {
+            Snapshot copy;
+            const HRESULT hr = ReadSelectedROI(Snapshot::Receive, &copy);
+
+            return copy.Take(hr, output);
+        }
+
+        HRESULT GetROIs(std::vector<ROIInfo>& output)
+        {
+            Snapshot copy;
+            const HRESULT hr = ReadAllROIs(Snapshot::Receive, &copy);
+            if (hr != S_OK || FAILED(copy.result))
+            {
+                return hr != S_OK ? hr : copy.result;
+            }
+            output = std::move(copy.items);
+
+            return S_OK;
+        }
+
+    private:
+        // 호출자 모듈에서 복사하고 동기 조회가 성공한 뒤에만 결과를 넘긴다.
+        struct Snapshot
+        {
+            std::vector<ROIInfo> items;
+            HRESULT result = S_OK;
+
+            HRESULT Take(HRESULT hr, ROIInfo& output)
+            {
+                if (hr != S_OK || FAILED(result))
+                {
+                    return hr != S_OK ? hr : result;
+                }
+                output = std::move(items.front());
+
+                return S_OK;
+            }
+
+            static void Receive(ROIChange, const ROIInput& input, void* user) noexcept
+            {
+                auto& copy = *static_cast<Snapshot*>(user);
+                if (FAILED(copy.result))
+                {
+                    return;
+                }
+                try
+                {
+                    copy.items.push_back(ROIInfo::Copy(input));
+                }
+                catch (const std::bad_alloc&)
+                {
+                    copy.result = E_OUTOFMEMORY;
+                }
+                catch (...)
+                {
+                    copy.result = E_FAIL;
+                }
+            }
+        };
+
+    public:
+
 
         // --- 카메라 · 애니메이션 --- //
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;

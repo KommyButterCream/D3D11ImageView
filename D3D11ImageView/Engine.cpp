@@ -1,8 +1,8 @@
-﻿#include "Engine.h"
+﻿#include "ROI.h"
+#include "Engine.h"
 #include "ImageLayer.h"
 #include "FrameContext.h"
 #include "ROILayer.h"
-#include "ROIData.h"
 
 #include <memory>    // for std::unique_ptr, std::make_unique
 #include <new>       // for std::bad_alloc
@@ -466,7 +466,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::AddROI(ROIData&& data) noexcept
+    HRESULT Engine::AddROI(ROIInfo&& data) noexcept
     {
         if (m_roiLayer == nullptr)
         {
@@ -476,7 +476,7 @@ namespace D3D11ImageView
         return m_roiLayer->AddROI(std::move(data));
     }
 
-    HRESULT Engine::UpdateROI(ROIData&& data) noexcept
+    HRESULT Engine::UpdateROI(ROIInfo&& data) noexcept
     {
         if (m_roiLayer == nullptr)
         {
@@ -532,18 +532,33 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::EditROI(const EditRequest& request, Point2D point, double dpi, ROIId& flags) noexcept
+    HRESULT Engine::QueryROI(ROIQuery query, ROIId id, ROIVisitor visitor, void* user) noexcept
+    {
+        return m_roiLayer ? m_roiLayer->QueryROI(query, id, visitor, user) : E_UNEXPECTED;
+    }
+
+    HRESULT Engine::SetROIEditMode(ROIEditMode mode) noexcept
+    {
+        return m_roiLayer ? m_roiLayer->SetROIEditMode(mode) : E_UNEXPECTED;
+    }
+
+    HRESULT Engine::SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept
+    {
+        return m_roiLayer ? m_roiLayer->SetROIChangeCallback(visitor, user) : E_UNEXPECTED;
+    }
+
+    HRESULT Engine::EditROI(EditAction action, Point2D point, double dpi) noexcept
     {
         if (!m_roiLayer)
         {
             return E_UNEXPECTED;
         }
-        if (request.m_action == EditAction::Down)
+        if (action == EditAction::Down)
         {
             StopAnimation();
         }
 
-        return m_roiLayer->Edit(request, m_camera, point, dpi, flags);
+        return m_roiLayer->Edit(action, m_camera, point, dpi);
     }
 
     HRESULT Engine::SelectROIAt(Point2D viewPoint, double dpiScale) noexcept

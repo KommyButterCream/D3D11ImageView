@@ -32,16 +32,10 @@
     <ClCompile Include="TileCache_Parallel.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
-    <ClCompile Include="ROIValidation.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="ROIData.cpp">
+    <ClCompile Include="ROI.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="ROILayer.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="ROIHitTest.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
   </ItemGroup>
@@ -82,16 +76,10 @@
     <ClInclude Include="ROITypes.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
-    <ClInclude Include="ROIValidation.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="ROIData.h">
+    <ClInclude Include="ROI.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="ROILayer.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="ROIHitTest.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
   </ItemGroup>

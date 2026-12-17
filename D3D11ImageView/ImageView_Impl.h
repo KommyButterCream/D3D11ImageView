@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ROI.h"
 
 // --- 프로젝트 헤더 --- //
 #include "ImageView.h"
@@ -8,7 +9,6 @@
 #include "PanVelocity.h"
 #include "UniqueHandle.h"
 #include "TexturePoolTypes.h"
-#include "ROIData.h"
 
 // --- Windows · Direct3D --- //
 #include <d3d11.h>    // for ID3D11Texture2D
@@ -45,6 +45,7 @@ namespace D3D11ImageView
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        [[nodiscard]] std::uint64_t GetPresentedFrameCount() const noexcept;
         HRESULT SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept;
 
         // --- 단일 이미지 입력 --- //
@@ -82,11 +83,8 @@ namespace D3D11ImageView
 
         // 편집은 기본적으로 꺼져 있다. 외부 목록 변경 시 편집 이력을 비운다.
         [[nodiscard]] HRESULT SetROIEditMode(ROIEditMode mode);
-        [[nodiscard]] HRESULT Undo();
-        [[nodiscard]] HRESULT Redo();
-        [[nodiscard]] HRESULT GetROIHistory(bool& canUndo, bool& canRedo);
         [[nodiscard]] HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
-        [[nodiscard]] HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
+        [[nodiscard]] HRESULT QueryROI(ROIQuery query, ROIId id, ROIVisitor callback, void* userData);
 
         // --- 카메라 · 애니메이션 --- //
         HRESULT FitImage() noexcept;
@@ -163,6 +161,9 @@ namespace D3D11ImageView
                 SetSelectedROI,
                 GetSelectedROI,
                 SelectROIAt,
+                QueryROI,
+                SetROIEditMode,
+                SetROIChangeCallback,
                 EditROI
             };
 
@@ -213,10 +214,14 @@ namespace D3D11ImageView
             std::unique_ptr<Layer> layer;
 
             // 추가·교체 명령만 사용하며, 외부 꼭짓점 배열과 독립적이다.
-            std::unique_ptr<ROIData> m_roiData;
+            std::unique_ptr<ROIInfo> m_roiData;
 
             // 삭제하거나 선택할 ROI의 ID다.
-            EditRequest m_edit{};
+            EditAction m_action = EditAction::Cancel;
+            ROIQuery m_query = ROIQuery::Single;
+            ROIEditMode m_mode = ROIEditMode::Select;
+            ROIVisitor m_visitor = nullptr;
+            void* m_user = nullptr;
             ROIId m_roiId = InvalidROIId;
         };
 
@@ -301,7 +306,6 @@ namespace D3D11ImageView
         bool m_editCapture = false;
         LRESULT OnEditMouse(EditAction action, LPARAM lParam);
         void ReleaseEditCapture() noexcept;
-        HRESULT SendEdit(EditRequest request, ROIId* flags = nullptr) noexcept;
         LRESULT OnLButtonDown(LPARAM lParam);
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);
@@ -372,6 +376,9 @@ namespace D3D11ImageView
         void RecordRenderFailure(HRESULT result) noexcept;
         std::atomic<bool> m_renderActive{ false };
         std::atomic<HRESULT> m_asyncResult{ S_OK };
+        // 대기 상태는 렌더 스레드 전용이며 누적 횟수만 외부에서 조회한다.
+        bool m_hasPendingVideoFrame = false;
+        std::atomic<std::uint64_t> m_presentedFrameCount{ 0 };
         HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
         // 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.
         std::jthread m_renderThread;

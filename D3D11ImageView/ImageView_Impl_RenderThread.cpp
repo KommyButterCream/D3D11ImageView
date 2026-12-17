@@ -2,6 +2,7 @@
 
 #include "FrameClock.h"
 
+#include <atomic> // for std::memory_order_relaxed
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
 #include <memory>    // for std::shared_ptr, std::make_shared
@@ -440,6 +441,7 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetImageBGRA8:
+                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageBGRA8(
                         command.width,
                         command.height,
@@ -448,6 +450,7 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetImageGray8:
+                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageGray8(
                         command.width,
                         command.height,
@@ -456,10 +459,12 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetImageTexture:
+                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageTexture(command.texture.Get());
                     break;
 
                 case RenderCommand::Type::SetImageSharedTexture:
+                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageSharedTexture(
                         command.sharedHandle.get(),
                         command.acquireKey,
@@ -503,6 +508,12 @@ namespace D3D11ImageView
 
                     result = info.m_result;
 
+                    // 여러 번 복사하더라도 다음 Present에는 최신 영상 하나만 반영된다.
+                    if (info.m_reason == FrameReturnReason::Copied && SUCCEEDED(result))
+                    {
+                        m_hasPendingVideoFrame = true;
+                    }
+
                     // 실패 통지를 받은 사용자가 추가 제출하기 전에 접수를 차단한다.
                     if (FAILED(result))
                     {
@@ -518,6 +529,10 @@ namespace D3D11ImageView
                 case RenderCommand::Type::UnregisterTexturePool:
                 {
                     const HRESULT unregisterResult = m_engine.UnregisterTexturePool(command.poolGeneration);
+                    if (unregisterResult == S_OK)
+                    {
+                        m_hasPendingVideoFrame = false;
+                    }
 
                     CompleteRenderCommand(command, unregisterResult);
 
@@ -527,6 +542,7 @@ namespace D3D11ImageView
                 }
 
                 case RenderCommand::Type::ClearImage:
+                    m_hasPendingVideoFrame = false;
                     m_engine.ClearImage();
                     break;
 
@@ -614,25 +630,25 @@ namespace D3D11ImageView
                     break;
                 }
 
-                case RenderCommand::Type::EditROI:
-                {
-                    ROIId flags = 0;
-                    const HRESULT editResult = m_engine.EditROI(command.m_edit, command.viewPoint, command.m_dpiScale, flags);
-                   
-                    if (command.completion)
-                    {
-                        command.completion->m_selectedROIId = flags;
-
-                        CompleteRenderCommand(command, editResult);
-
-                        result = S_OK;
-                    }
-                    else
-                    {
-                        result = editResult;
-                    }
+                case RenderCommand::Type::QueryROI:
+                    CompleteRenderCommand(command, m_engine.QueryROI(command.m_query, command.m_roiId,
+                        command.m_visitor, command.m_user));
+                    result = S_OK;
                     break;
-                }
+
+                case RenderCommand::Type::SetROIChangeCallback:
+                    CompleteRenderCommand(command, m_engine.SetROIChangeCallback(command.m_visitor, command.m_user));
+                    result = S_OK;
+                    break;
+
+                case RenderCommand::Type::SetROIEditMode:
+                    CompleteRenderCommand(command, m_engine.SetROIEditMode(command.m_mode));
+                    result = S_OK;
+                    break;
+
+                case RenderCommand::Type::EditROI:
+                    result = m_engine.EditROI(command.m_action, command.viewPoint, command.m_dpiScale);
+                    break;
 
                 case RenderCommand::Type::SelectROIAt:
                     result = m_engine.SelectROIAt(command.viewPoint, command.m_dpiScale);
@@ -838,6 +854,7 @@ namespace D3D11ImageView
         HANDLE initializationCompleted,
         HRESULT& initializationResult) noexcept
     {
+        m_hasPendingVideoFrame = false;
         HRESULT result = E_FAIL;
         std::vector<RenderCommand> commands;
 
@@ -1090,6 +1107,12 @@ namespace D3D11ImageView
                 renderRequested = true;
 
                 continue;
+            }
+
+            if (result == S_OK && m_hasPendingVideoFrame && m_engine.IsImageVisible())
+            {
+                m_presentedFrameCount.fetch_add(1, std::memory_order_relaxed);
+                m_hasPendingVideoFrame = false;
             }
 
             clockRunning = animate;

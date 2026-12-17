@@ -1,5 +1,6 @@
 ﻿#include "ImageView_Impl.h"
 
+#include <atomic> // for std::memory_order_relaxed
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <cstddef> // for std::size_t
 #include <new>     // for std::bad_alloc
@@ -20,6 +21,11 @@ namespace D3D11ImageView
         const HRESULT asyncResult = m_asyncResult.load();
 
         return FAILED(asyncResult) ? asyncResult : m_lastResult;
+    }
+
+    std::uint64_t ImageView_Impl::GetPresentedFrameCount() const noexcept
+    {
+        return m_presentedFrameCount.load(std::memory_order_relaxed);
     }
 
     HRESULT ImageView_Impl::SetRenderErrorCallback(
@@ -385,7 +391,7 @@ namespace D3D11ImageView
         {
             RenderCommand command{};
             command.type = type;
-            command.m_roiData = std::make_unique<ROIData>();
+            command.m_roiData = std::make_unique<ROIInfo>();
 
             const HRESULT copyResult = CopyROIInput(input, *command.m_roiData);
 
@@ -814,10 +820,10 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::SetROIEditMode(ROIEditMode mode)
     {
-        EditRequest request{};
-        request.m_action = EditAction::Mode;
-        request.m_mode = mode;
-        const HRESULT result = SendEdit(request);
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SetROIEditMode;
+        command.m_mode = mode;
+        const HRESULT result = PostRenderCommandAndWait(std::move(command));
 
         if (SUCCEEDED(result))
         {
@@ -828,61 +834,25 @@ namespace D3D11ImageView
         return result;
     }
 
-    HRESULT ImageView_Impl::Undo()
-    {
-        EditRequest request{};
-        request.m_action = EditAction::Undo;
-
-        return SendEdit(request);
-    }
-
-    HRESULT ImageView_Impl::Redo()
-    {
-        EditRequest request{};
-        request.m_action = EditAction::Redo;
-
-        return SendEdit(request);
-    }
-
-    HRESULT ImageView_Impl::GetROIHistory(bool& canUndo, bool& canRedo)
-    {
-        EditRequest request{};
-        request.m_action = EditAction::History;
-        ROIId flags = 0;
-        const HRESULT result = SendEdit(request, &flags);
-        canUndo = (flags & 1) != 0;
-        canRedo = (flags & 2) != 0;
-
-        return result;
-    }
-
     HRESULT ImageView_Impl::SetROIChangeCallback(ROIVisitor callback, void* userData)
     {
-        EditRequest request{};
-        request.m_action = EditAction::Listen;
-        request.m_visitor = callback;
-        request.m_user = userData;
+        RenderCommand command{};
+        command.type = RenderCommand::Type::SetROIChangeCallback;
+        command.m_visitor = callback;
+        command.m_user = userData;
 
-        return SendEdit(request);
+        return PostRenderCommandAndWait(std::move(command));
     }
 
-    HRESULT ImageView_Impl::ReadROI(ROIId id, ROIVisitor callback, void* userData)
-    {
-        EditRequest request{};
-        request.m_action = EditAction::Read;
-        request.m_id = id;
-        request.m_visitor = callback;
-        request.m_user = userData;
-
-        return SendEdit(request);
-    }
-
-    HRESULT ImageView_Impl::SendEdit(EditRequest request, ROIId* flags) noexcept
+    HRESULT ImageView_Impl::QueryROI(ROIQuery query, ROIId id, ROIVisitor callback, void* userData)
     {
         RenderCommand command{};
-        command.type = RenderCommand::Type::EditROI;
-        command.m_edit = request;
+        command.type = RenderCommand::Type::QueryROI;
+        command.m_query = query;
+        command.m_roiId = id;
+        command.m_visitor = callback;
+        command.m_user = userData;
 
-        return PostRenderCommandAndWait(std::move(command), flags);
+        return PostRenderCommandAndWait(std::move(command));
     }
 }
