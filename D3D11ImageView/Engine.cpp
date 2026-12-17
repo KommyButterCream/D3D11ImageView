@@ -717,9 +717,9 @@ namespace D3D11ImageView
 
         constexpr float clearColor[] =
         {
-            0.08f,
-            0.16f,
-            0.24f,
+            24.0f / 255.0f,
+            25.0f / 255.0f,
+            28.0f / 255.0f,
             1.0f
         };
 
