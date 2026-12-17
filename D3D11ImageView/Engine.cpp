@@ -3,6 +3,7 @@
 #include "ImageLayer.h"
 #include "FrameContext.h"
 #include "ROILayer.h"
+#include "UILayer.h"
 
 #include <memory>    // for std::unique_ptr, std::make_unique
 #include <new>       // for std::bad_alloc
@@ -307,6 +308,17 @@ namespace D3D11ImageView
         ROILayer* roiLayerPointer = roiLayer.get();
         layers.push_back(std::move(roiLayer));
 
+        auto uiLayer = std::make_unique<UILayer>();
+
+        result = uiLayer->Initialize(*device.Get());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        layers.push_back(std::move(uiLayer));
+
         const HANDLE frameLatencyWaitableObject = swapChain2->GetFrameLatencyWaitableObject();
 
         if (frameLatencyWaitableObject == nullptr)
@@ -428,7 +440,7 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        if (!m_device || !m_swapChain || !m_d2dContext)
+        if (!m_device || !m_swapChain || !m_d2dContext || m_layers.empty())
         {
             return E_UNEXPECTED;
         }
@@ -442,8 +454,8 @@ namespace D3D11ImageView
                 return result;
             }
 
-            // 뒤에 등록한 레이어가 나중에 그려진다.
-            m_layers.push_back(std::move(layer));
+            // 사용자 레이어의 등록 순서를 유지하고 마지막 자리는 항상 UILayer에 남긴다.
+            m_layers.insert(m_layers.end() - 1, std::move(layer));
         }
         catch (const std::bad_alloc&)
         {

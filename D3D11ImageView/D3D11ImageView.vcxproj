@@ -166,6 +166,7 @@
     <ClCompile Include="ImageLayer.cpp" />
     <ClCompile Include="ROI.cpp" />
     <ClCompile Include="ROILayer.cpp" />
+    <ClCompile Include="UILayer.cpp" />
     <ClCompile Include="ROILayer_Edit.cpp" />
     <ClCompile Include="ShapeDrawing.cpp" />
     <ClCompile Include="TileCache.cpp" />
@@ -181,6 +182,8 @@
     <ClInclude Include="Layer.h" />
     <ClInclude Include="ROI.h" />
     <ClInclude Include="ROILayer.h" />
+    <ClInclude Include="UILayer.h" />
+    <ClInclude Include="UI\UIStyle.h" />
     <ClInclude Include="ROITypes.h" />
     <ClInclude Include="ShapeDrawing.h" />
     <ClInclude Include="Export.h" />
