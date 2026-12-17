@@ -481,6 +481,14 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    void Engine::SetCrosshair(Point2D point, D2D1_COLOR_F color) noexcept
+    {
+        if (m_uiLayer)
+        {
+            m_uiLayer->SetCrosshair(point, color);
+        }
+    }
+
     void Engine::OpenContextMenu(Point2D position, const UI::MenuLayout* layout) noexcept
     {
         if (m_uiLayer)

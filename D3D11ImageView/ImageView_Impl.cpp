@@ -371,6 +371,80 @@ namespace D3D11ImageView
         return PostRenderCommand(std::move(command));
     }
 
+    // --- 십자선 --- //
+    HRESULT ImageView_Impl::PostCrosshair(Point2D point, D2D1_COLOR_F color)
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::Crosshair;
+        command.viewPoint = point;
+        command.m_color = color;
+        const HRESULT result = PostRenderCommand(std::move(command));
+
+        if (SUCCEEDED(result))
+        {
+            m_crosshairPoint = point;
+            m_crosshairColor = color;
+        }
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::SetCrosshairEnabled(bool enabled)
+    {
+        const HRESULT ready = CheckReady();
+
+        if (FAILED(ready) || enabled == m_crosshairEnabled)
+        {
+            return ready;
+        }
+
+        Point2D point{ -1, -1 };
+        POINT cursor{};
+
+        if (enabled && m_inputEnabled && GetCursorPos(&cursor) &&
+            WindowFromPoint(cursor) == m_window && ScreenToClient(m_window, &cursor))
+        {
+            point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+            TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+            TrackMouseEvent(&tracking);
+        }
+
+        const HRESULT result = PostCrosshair(point, m_crosshairColor);
+
+        if (SUCCEEDED(result))
+        {
+            m_crosshairEnabled = enabled;
+            CloseMenu();
+        }
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::SetCrosshairColor(D2D1_COLOR_F color)
+    {
+        const HRESULT ready = CheckReady();
+
+        if (FAILED(ready))
+        {
+            return ready;
+        }
+
+        for (float value : { color.r, color.g, color.b, color.a })
+        {
+            if (!(value >= 0 && value <= 1))
+            {
+                return E_INVALIDARG;
+            }
+        }
+
+        return PostCrosshair(m_crosshairPoint, color);
+    }
+
+    bool ImageView_Impl::IsCrosshairEnabled() const noexcept
+    {
+        return m_crosshairEnabled;
+    }
+
     // --- 컨텍스트 메뉴 --- //
     HRESULT ImageView_Impl::SetContextMenuEnabled(bool enabled)
     {

@@ -55,6 +55,7 @@ namespace D3D11ImageView
         // 성공 후 빌린 포인터는 Shutdown 또는 엔진 파괴 전까지만 유효하다.
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
 
+        void SetCrosshair(Point2D point, D2D1_COLOR_F color) noexcept;
         void OpenContextMenu(Point2D position, const UI::MenuLayout* layout = nullptr) noexcept;
         void CloseContextMenu() noexcept;
         void MenuInput(UI::MenuAction action, int index) noexcept;

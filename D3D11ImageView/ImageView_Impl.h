@@ -74,6 +74,11 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT AddLayer(std::unique_ptr<Layer> layer);
         HRESULT SetImageVisible(bool visible) noexcept;
 
+        // --- 십자선 --- //
+        [[nodiscard]] HRESULT SetCrosshairEnabled(bool enabled);
+        [[nodiscard]] HRESULT SetCrosshairColor(D2D1_COLOR_F color);
+        [[nodiscard]] bool IsCrosshairEnabled() const noexcept;
+
         // --- 컨텍스트 메뉴 --- //
         [[nodiscard]] HRESULT SetContextMenuEnabled(bool enabled);
 
@@ -181,6 +186,7 @@ namespace D3D11ImageView
                 SetROIEditMode,
                 SetROIChangeCallback,
                 EditROI,
+                Crosshair,
                 MenuInput
             };
 
@@ -233,6 +239,7 @@ namespace D3D11ImageView
             // 추가·교체 명령만 사용하며, 외부 꼭짓점 배열과 독립적이다.
             std::unique_ptr<ROIInfo> m_roiData;
 
+            D2D1_COLOR_F m_color{};
             UI::MenuAction m_menuAction = UI::MenuAction::Close;
             std::unique_ptr<UI::MenuLayout> m_menuLayout;
             int m_menuIndex = -1;
@@ -308,6 +315,7 @@ namespace D3D11ImageView
         void UpdatePan(POINT current);
 
         // --- 메뉴 입력 --- //
+        HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
         void CloseMenu(bool activate = false);
         void PostMenu(UI::MenuAction action, int index = -1, Point2D point = {});
@@ -361,6 +369,11 @@ namespace D3D11ImageView
         bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
 
         // --- 메뉴 입력 --- //
+        static constexpr D2D1_COLOR_F DefaultCrosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
+        D2D1_COLOR_F m_crosshairColor = DefaultCrosshairColor;
+        bool m_crosshairEnabled = false;
+        Point2D m_crosshairPoint{ -1, -1 };
+
         UI::MenuLayout m_menuLayout;
         bool m_menuEnabled = true;
         ContextMenuCallback m_menuCallback = nullptr;

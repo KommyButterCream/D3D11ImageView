@@ -149,6 +149,14 @@ namespace D3D11ImageView
 
         const Point2D position{ static_cast<double>(point.x), static_cast<double>(point.y) };
 
+        for (auto& entry : m_menuLayout.m_entries)
+        {
+            if (entry.m_command == UI::Command::Crosshair)
+            {
+                entry.m_checked = m_crosshairEnabled;
+            }
+        }
+
         m_menuLayout.Arrange(
             position,
             static_cast<float>(bounds.right),
@@ -168,6 +176,8 @@ namespace D3D11ImageView
             return;
         }
 
+        const bool toggle = activate && m_menuHover >= 0 &&
+            m_menuLayout.m_entries[m_menuHover].m_command == UI::Command::Crosshair;
         const UINT id = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_id : 0;
         const auto callback = m_menuCallback;
         void* userData = m_menuUserData;
@@ -181,7 +191,16 @@ namespace D3D11ImageView
             ReleaseCapture();
         }
 
-        if (id && callback)
+        if (toggle)
+        {
+            const HRESULT result = SetCrosshairEnabled(!m_crosshairEnabled);
+
+            if (FAILED(result))
+            {
+                m_lastResult = result;
+            }
+        }
+        else if (id && callback)
         {
             callback(userData, id);
         }
@@ -286,6 +305,35 @@ namespace D3D11ImageView
 		{
 			return DefWindowProcW(m_window, message, wParam, lParam);
 		}
+
+        // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
+        if (m_crosshairEnabled && (message == WM_MOUSEMOVE || message == WM_MOUSELEAVE))
+        {
+            Point2D point{ -1, -1 };
+            POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            RECT bounds{};
+
+            if (message == WM_MOUSEMOVE && GetClientRect(m_window, &bounds) && PtInRect(&bounds, cursor))
+            {
+                point = { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+
+                if (m_crosshairPoint.m_x < 0)
+                {
+                    TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+                    TrackMouseEvent(&tracking);
+                }
+            }
+
+            if (point.m_x != m_crosshairPoint.m_x || point.m_y != m_crosshairPoint.m_y)
+            {
+                const HRESULT result = PostCrosshair(point, m_crosshairColor);
+
+                if (FAILED(result))
+                {
+                    m_lastResult = result;
+                }
+            }
+        }
 
         if (m_menuOpen && HandleMenuInput(message, wParam, lParam))
         {

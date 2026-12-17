@@ -667,6 +667,11 @@ namespace D3D11ImageView
                     result = S_OK;
                     break;
 
+                case RenderCommand::Type::Crosshair:
+                    m_engine.SetCrosshair(command.viewPoint, command.m_color);
+                    result = S_OK;
+                    break;
+
                 case RenderCommand::Type::MenuInput:
                     if (command.m_menuAction == UI::MenuAction::Open)
                     {

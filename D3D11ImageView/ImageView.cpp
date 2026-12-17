@@ -130,6 +130,22 @@ namespace D3D11ImageView
         return m_impl->SetImageVisible(visible);
     }
 
+    // --- 십자선 --- //
+    HRESULT ImageView::SetCrosshairEnabled(bool enabled)
+    {
+        return m_impl->SetCrosshairEnabled(enabled);
+    }
+
+    HRESULT ImageView::SetCrosshairColor(D2D1_COLOR_F color)
+    {
+        return m_impl->SetCrosshairColor(color);
+    }
+
+    bool ImageView::IsCrosshairEnabled() const noexcept
+    {
+        return m_impl->IsCrosshairEnabled();
+    }
+
     // --- 컨텍스트 메뉴 --- //
     HRESULT ImageView::SetContextMenuEnabled(bool enabled)
     {

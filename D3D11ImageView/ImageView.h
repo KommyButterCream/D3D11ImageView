@@ -123,6 +123,11 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
 
+        // --- 십자선 --- //
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetCrosshairEnabled(bool enabled);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetCrosshairColor(D2D1_COLOR_F color);
+        [[nodiscard]] D3D11IMAGEVIEW_API bool IsCrosshairEnabled() const noexcept;
+
         // --- 컨텍스트 메뉴 --- //
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetContextMenuEnabled(bool enabled);
 
