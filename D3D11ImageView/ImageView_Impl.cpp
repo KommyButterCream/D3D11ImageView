@@ -844,7 +844,11 @@ namespace D3D11ImageView
         return PostRenderCommandAndWait(std::move(command));
     }
 
-    HRESULT ImageView_Impl::QueryROI(ROIQuery query, ROIId id, ROIVisitor callback, void* userData)
+    HRESULT ImageView_Impl::QueryROI(
+        ROIQuery query,
+        ROIId id,
+        ROIVisitor callback,
+        void* userData)
     {
         RenderCommand command{};
         command.type = RenderCommand::Type::QueryROI;

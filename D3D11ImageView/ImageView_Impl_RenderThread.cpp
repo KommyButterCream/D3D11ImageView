@@ -155,6 +155,20 @@ namespace D3D11ImageView
             return E_ABORT;
         }
 
+        // 연속된 호버는 다음 프레임에 사용할 마지막 위치만 남긴다.
+        if (command.type == RenderCommand::Type::EditROI && command.m_action == EditAction::Hover &&
+            !m_renderCommands.empty())
+        {
+            auto& last = m_renderCommands.back();
+
+            if (last.type == command.type && last.m_action == EditAction::Hover)
+            {
+                last.viewPoint = command.viewPoint;
+
+                return S_OK;
+            }
+        }
+
         // 잠금 안에서 아직 소비되지 않은 마지막 크기만 교체한다. 기존 깨우기 신호는 유효하다.
         if (command.type == RenderCommand::Type::Resize &&
             !m_renderCommands.empty() &&
@@ -631,13 +645,20 @@ namespace D3D11ImageView
                 }
 
                 case RenderCommand::Type::QueryROI:
-                    CompleteRenderCommand(command, m_engine.QueryROI(command.m_query, command.m_roiId,
-                        command.m_visitor, command.m_user));
+                    CompleteRenderCommand(
+                        command,
+                        m_engine.QueryROI(
+                            command.m_query,
+                            command.m_roiId,
+                            command.m_visitor,
+                            command.m_user));
                     result = S_OK;
                     break;
 
                 case RenderCommand::Type::SetROIChangeCallback:
-                    CompleteRenderCommand(command, m_engine.SetROIChangeCallback(command.m_visitor, command.m_user));
+                    CompleteRenderCommand(
+                        command,
+                        m_engine.SetROIChangeCallback(command.m_visitor, command.m_user));
                     result = S_OK;
                     break;
 
@@ -647,7 +668,10 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::EditROI:
-                    result = m_engine.EditROI(command.m_action, command.viewPoint, command.m_dpiScale);
+                    result = m_engine.EditROI(
+                        command.m_action,
+                        command.viewPoint,
+                        command.m_dpiScale);
                     break;
 
                 case RenderCommand::Type::SelectROIAt:

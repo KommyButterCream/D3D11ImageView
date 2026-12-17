@@ -553,6 +553,7 @@ namespace D3D11ImageView
         {
             return E_UNEXPECTED;
         }
+
         if (action == EditAction::Down)
         {
             StopAnimation();

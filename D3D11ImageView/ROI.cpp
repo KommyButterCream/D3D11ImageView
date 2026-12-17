@@ -1,14 +1,32 @@
 ﻿#include "ROI.h"
 #include <algorithm> // for std::max, std::clamp
-#include <cmath>     // for std::isfinite, std::abs, std::hypot, std::lerp
+#include <cmath>     // for std::isfinite, std::abs, std::hypot, std::lerp, std::cos, std::sin
 #include <cstddef>   // for std::size_t
 #include <limits>    // for std::numeric_limits
 #include <new>       // for std::bad_alloc
 #include <stdexcept> // for std::length_error
-#include <variant>   // for std::get_if
+#include <variant>   // for std::get_if, std::get
 
 namespace D3D11ImageView
 {
+    Core::ShapeType::Ellipse2d AsEllipse(const ROIInfo& item)
+    {
+        if (const auto* c = std::get_if<Core::ShapeType::Circle2d>(&item.m_shape))
+        {
+            return { c->x, c->y, c->radius, c->radius, 0.0 };
+        }
+
+        return std::get<Core::ShapeType::Ellipse2d>(item.m_shape);
+    }
+
+    Core::ShapeType::Point2d LocalPoint(const Core::ShapeType::Ellipse2d& e, double x, double y)
+    {
+        // 타원 중심을 원점으로 옮기고 회전을 되돌린다.
+        const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
+
+        return { (x-e.x)*c + (y-e.y)*s, (y-e.y)*c - (x-e.x)*s };
+    }
+
     HRESULT CopyROIInput(const ROIInput& input, ROIInfo& output) noexcept
     {
         if (!ROI::Validation::IsValidROIInput(input))
@@ -130,6 +148,17 @@ namespace D3D11ImageView::ROI::Validation
             return IsValidRectangle(*rectangle);
         }
 
+        if (const auto* c = std::get_if<Core::ShapeType::Circle2d>(&shape))
+        {
+            return std::isfinite(c->x) && std::isfinite(c->y) && std::isfinite(c->radius) && c->radius > 0;
+        }
+
+        if (const auto* e = std::get_if<Core::ShapeType::Ellipse2d>(&shape))
+        {
+            return std::isfinite(e->x) && std::isfinite(e->y) && std::isfinite(e->angleRad) &&
+                std::isfinite(e->radiusX) && std::isfinite(e->radiusY) && e->radiusX > 0 && e->radiusY > 0;
+        }
+
         if (const auto* polygon = std::get_if<Core::ShapeType::PolygonView2d>(&shape))
         {
             return IsValidPolygon(*polygon);
@@ -146,11 +175,13 @@ namespace D3D11ImageView::ROI::Validation
 
 namespace D3D11ImageView::ROI::HitTest
 {
-    bool HitRectangle(const Core::ShapeType::Rect2d& rectangle,
-                      const Core::ShapeType::Point2d& point,
-                      double tolerance) noexcept
+    bool HitRectangle(
+        const Core::ShapeType::Rect2d& rectangle,
+        const Core::ShapeType::Point2d& point,
+        double tolerance) noexcept
     {
-        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(tolerance) || tolerance < 0.0)
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+            !std::isfinite(tolerance) || tolerance < 0.0)
         {
             return false;
         }
@@ -189,9 +220,10 @@ namespace D3D11ImageView::ROI::HitTest
         return std::hypot(distanceX, distanceY) <= tolerance;
     }
 
-    bool HitPolygon(const Core::ShapeType::PolygonView2d& polygon, 
-                    const Core::ShapeType::Point2d& point,
-                    double tolerance) noexcept
+    bool HitPolygon(
+        const Core::ShapeType::PolygonView2d& polygon,
+        const Core::ShapeType::Point2d& point,
+        double tolerance) noexcept
     {
         const auto* points = polygon.Data();
         const std::size_t count = polygon.Size();
@@ -255,9 +287,10 @@ namespace D3D11ImageView::ROI::HitTest
         return inside;
     }
 
-    double DistanceToSegment(const Core::ShapeType::Point2d& point,        // 검사 point
-                             const Core::ShapeType::Point2d& start,        // 선분 시작점
-                             const Core::ShapeType::Point2d& end) noexcept // 선분 끝점
+    double DistanceToSegment(
+        const Core::ShapeType::Point2d& point,        // 검사 point
+        const Core::ShapeType::Point2d& start,        // 선분 시작점
+        const Core::ShapeType::Point2d& end) noexcept // 선분 끝점
     {
         constexpr double invalidDistance = std::numeric_limits<double>::infinity();
 

@@ -23,10 +23,11 @@ namespace D3D11ImageView
 
     HRESULT ROILayer::SetROIEditMode(ROIEditMode mode) noexcept
     {
-        if (mode < ROIEditMode::Select || mode > ROIEditMode::Rectangle)
+        if (mode < ROIEditMode::Select || mode > ROIEditMode::Ellipse)
         {
             return E_INVALIDARG;
         }
+
         CancelEdit();
         m_mode = mode;
 
@@ -46,8 +47,28 @@ namespace D3D11ImageView
         }
     }
 
-    HRESULT ROILayer::Edit(EditAction action, const Camera& camera, Point2D point, double dpi) noexcept
+    HRESULT ROILayer::Edit(
+        EditAction action,
+        const Camera& camera,
+        Point2D point,
+        double dpi) noexcept
     {
+        if (action == EditAction::Hover || action == EditAction::Leave)
+        {
+            if (action == EditAction::Hover)
+            {
+                m_hoverPoint = point;
+            }
+            else
+            {
+                m_hoverPoint.reset();
+            }
+
+            return S_OK;
+        }
+
+        m_hoverPoint.reset();
+
         if (action == EditAction::Cancel || !IsVisible() || camera.GetImageWidth() <= 0 ||
             camera.GetImageHeight() <= 0 || m_mode == ROIEditMode::Select)
         {
@@ -62,12 +83,16 @@ namespace D3D11ImageView
             {
             case EditAction::Down:
                 return BeginEdit(camera, point, dpi);
+
             case EditAction::Move:
                 return UpdateEdit(camera.ViewToImage(point));
+
             case EditAction::Up:
                 return EndEdit(camera.ViewToImage(point));
+
             case EditAction::Delete:
                 return DeleteSelected();
+
             default:
                 return E_INVALIDARG;
             }
@@ -100,7 +125,7 @@ namespace D3D11ImageView
 
         m_edit.m_anchor = p;
 
-        if (m_mode == ROIEditMode::Rectangle)
+        if (m_mode != ROIEditMode::Edit)
         {
             // 외부에서 최댓값을 등록해 ID가 순환한 경우에도 기존 ID를 건너뛴다.
             while (!m_nextId ||
@@ -113,10 +138,9 @@ namespace D3D11ImageView
             }
 
             m_edit.m_preview.m_id = m_nextId;
-            m_edit.m_preview.m_shape = Rect{x, y, x, y};
             m_edit.m_drag = Drag::Create;
 
-            return S_OK;
+            return UpdateEdit(p);
         }
 
         const ROIId hit = HitTest(camera, view, dpi, 5);
@@ -146,6 +170,7 @@ namespace D3D11ImageView
             {
                 m_edit.m_edges |= 2;
             }
+
             if (std::abs(y - r->top) <= t)
             {
                 m_edit.m_edges |= 4;
@@ -154,9 +179,23 @@ namespace D3D11ImageView
             {
                 m_edit.m_edges |= 8;
             }
+
             if (m_edit.m_edges)
             {
                 m_edit.m_drag = Drag::Resize;
+            }
+        }
+        else if (!std::get_if<Poly>(&m_edit.m_preview.m_shape))
+        {
+            const auto e = AsEllipse(m_edit.m_preview);
+            const auto local = LocalPoint(e, x, y);
+            const double horizontal = std::hypot(std::abs(local.x) - e.radiusX, local.y);
+            const double vertical = std::hypot(local.x, std::abs(local.y) - e.radiusY);
+
+            if ((std::min)(horizontal, vertical) <= t)
+            {
+                m_edit.m_drag = Drag::Resize;
+                m_edit.m_edges = horizontal <= vertical ? 1 : 2;
             }
         }
         else
@@ -193,11 +232,26 @@ namespace D3D11ImageView
 
         if (creating)
         {
-            m_edit.m_preview.m_shape = Ordered(m_edit.m_anchor.m_x, m_edit.m_anchor.m_y, x, y);
+            auto& shape = m_edit.m_preview.m_shape;
+            const auto start = m_edit.m_anchor;
+
+            if (m_mode == ROIEditMode::Circle)
+            {
+                shape = Core::ShapeType::Circle2d{start.m_x, start.m_y, std::hypot(dx, dy)};
+            }
+            else if (m_mode == ROIEditMode::Ellipse)
+            {
+                shape = Core::ShapeType::Ellipse2d{start.m_x, start.m_y, std::abs(dx), std::abs(dy), 0.0};
+            }
+            else
+            {
+                shape = Ordered(start.m_x, start.m_y, x, y);
+            }
         }
         else if (auto r = std::get_if<Rect>(&m_edit.m_preview.m_shape))
         {
             const auto& old = std::get<Rect>(m_items[m_edit.m_index].m_shape);
+
             if (m_edit.m_drag == Drag::Move)
             {
                 *r = Rect{old.left + dx, old.top + dy, old.right + dx, old.bottom + dy};
@@ -205,8 +259,48 @@ namespace D3D11ImageView
             else
             {
                 *r = Ordered(
-                    old.left + ((m_edit.m_edges & 1) ? dx : 0), old.top + ((m_edit.m_edges & 4) ? dy : 0),
-                    old.right + ((m_edit.m_edges & 2) ? dx : 0), old.bottom + ((m_edit.m_edges & 8) ? dy : 0));
+                    old.left + ((m_edit.m_edges & 1) ? dx : 0),
+                    old.top + ((m_edit.m_edges & 4) ? dy : 0),
+                    old.right + ((m_edit.m_edges & 2) ? dx : 0),
+                    old.bottom + ((m_edit.m_edges & 8) ? dy : 0));
+            }
+        }
+        else if (!std::get_if<Poly>(&m_edit.m_preview.m_shape))
+        {
+            auto e = AsEllipse(m_items[m_edit.m_index]);
+            auto* circle = std::get_if<Core::ShapeType::Circle2d>(&m_edit.m_preview.m_shape);
+
+            if (m_edit.m_drag == Drag::Move)
+            {
+                e.x += dx;
+                e.y += dy;
+            }
+            else
+            {
+                const auto start = LocalPoint(e, m_edit.m_anchor.m_x, m_edit.m_anchor.m_y);
+                const auto now = LocalPoint(e, x, y);
+
+                if (circle)
+                {
+                    e.radiusX = std::abs(e.radiusX + std::hypot(now.x, now.y) - std::hypot(start.x, start.y));
+                }
+                else if (m_edit.m_edges == 1)
+                {
+                    e.radiusX = std::abs(e.radiusX + std::abs(now.x) - std::abs(start.x));
+                }
+                else
+                {
+                    e.radiusY = std::abs(e.radiusY + std::abs(now.y) - std::abs(start.y));
+                }
+            }
+
+            if (circle)
+            {
+                *circle = Core::ShapeType::Circle2d{e.x, e.y, e.radiusX};
+            }
+            else
+            {
+                m_edit.m_preview.m_shape = e;
             }
         }
         else
@@ -244,6 +338,7 @@ namespace D3D11ImageView
         CancelEdit();
 
         const HRESULT result = create ? AddROI(std::move(item)) : UpdateROI(std::move(item));
+
         if (result == S_OK)
         {
             m_selectedId = m_items[index].m_id;
@@ -263,6 +358,7 @@ namespace D3D11ImageView
             {
                 auto removed = std::move(item);
                 const HRESULT result = RemoveROI(m_selectedId);
+
                 if (result == S_OK)
                 {
                     Notify(ROIChange::Deleted, removed);

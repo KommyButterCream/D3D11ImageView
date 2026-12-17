@@ -42,10 +42,18 @@ namespace D3D11ImageView
             double dpiScale,
             double toleranceDip = 4.0) const noexcept;
 
-        HRESULT QueryROI(ROIQuery query, ROIId id, ROIVisitor visitor, void* user) const noexcept;
+        HRESULT QueryROI(
+            ROIQuery query,
+            ROIId id,
+            ROIVisitor visitor,
+            void* user) const noexcept;
         HRESULT SetROIEditMode(ROIEditMode mode) noexcept;
         HRESULT SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept;
-        HRESULT Edit(EditAction action, const Camera& camera, Point2D point, double dpi) noexcept;
+        HRESULT Edit(
+            EditAction action,
+            const Camera& camera,
+            Point2D point,
+            double dpi) noexcept;
 
         // --- 선택 상태 ---
         HRESULT SetSelectedROI(ROIId id) noexcept;
@@ -53,12 +61,41 @@ namespace D3D11ImageView
 
     private:
         // --- 선택 표시 그리기 ---
-        HRESULT DrawRectangle(const FrameContext& frameContext, const ROIInfo& item, D2D1_COLOR_F strokeColor, float strokeWidth);
-        HRESULT DrawPolygon(const FrameContext& frameContext, const ROIInfo& item, D2D1_COLOR_F strokeColor, float strokeWidth);
-        void DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint, bool active = false);
+        std::optional<Point2D> m_hoverPoint;
+
+        HRESULT DrawShape(
+            const FrameContext& frame,
+            const ROIInfo& item,
+            D2D1_COLOR_F color,
+            float width);
+
+        HRESULT DrawRectangle(
+            const FrameContext& frameContext,
+            const ROIInfo& item,
+            D2D1_COLOR_F strokeColor,
+            float strokeWidth);
+
+        HRESULT DrawPolygon(
+            const FrameContext& frameContext,
+            const ROIInfo& item,
+            D2D1_COLOR_F strokeColor,
+            float strokeWidth);
+
+        void DrawSelectionHandle(
+            const FrameContext& frameContext,
+            Point2D imagePoint,
+            bool active = false);
 
     private:
-        enum class Drag { None, Create, Move, Resize, Vertex };
+        enum class Drag
+        {
+            None,
+            Create,
+            Move,
+            Resize,
+            Vertex
+        };
+
         struct EditState
         {
             Drag m_drag = Drag::None;
@@ -81,6 +118,7 @@ namespace D3D11ImageView
         ROIId m_nextId = 1;
         ROIVisitor m_listener = nullptr;
         void* m_user = nullptr;
+
         // --- ROI 데이터 ---
 
         // 등록 순서로 그리며, 뒤쪽 항목을 위에 표시한다.

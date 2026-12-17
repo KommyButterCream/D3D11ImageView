@@ -127,7 +127,10 @@ namespace D3D11ImageView
         // 편집은 기본적으로 꺼져 있다. 외부에서 목록을 변경하면 진행 중인 드래그를 취소한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIEditMode(ROIEditMode mode);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(
+            ROIId id,
+            ROIVisitor callback,
+            void* userData);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadSelectedROI(ROIVisitor callback, void* userData);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadAllROIs(ROIVisitor callback, void* userData);
 
@@ -137,7 +140,6 @@ namespace D3D11ImageView
         }
 
         // 조회 성공 시에만 출력값을 교체한다. 선택이 없으면 S_FALSE를 반환한다.
-
         HRESULT GetROI(ROIId id, ROIInfo& output)
         {
             Snapshot copy;
@@ -158,10 +160,12 @@ namespace D3D11ImageView
         {
             Snapshot copy;
             const HRESULT hr = ReadAllROIs(Snapshot::Receive, &copy);
+
             if (hr != S_OK || FAILED(copy.result))
             {
                 return hr != S_OK ? hr : copy.result;
             }
+
             output = std::move(copy.items);
 
             return S_OK;
@@ -180,6 +184,7 @@ namespace D3D11ImageView
                 {
                     return hr != S_OK ? hr : result;
                 }
+
                 output = std::move(items.front());
 
                 return S_OK;
@@ -188,10 +193,12 @@ namespace D3D11ImageView
             static void Receive(ROIChange, const ROIInput& input, void* user) noexcept
             {
                 auto& copy = *static_cast<Snapshot*>(user);
+
                 if (FAILED(copy.result))
                 {
                     return;
                 }
+
                 try
                 {
                     copy.items.push_back(ROIInfo::Copy(input));

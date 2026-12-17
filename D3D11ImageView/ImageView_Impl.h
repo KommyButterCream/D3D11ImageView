@@ -84,7 +84,11 @@ namespace D3D11ImageView
         // 편집은 기본적으로 꺼져 있다. 외부 목록 변경 시 편집 이력을 비운다.
         [[nodiscard]] HRESULT SetROIEditMode(ROIEditMode mode);
         [[nodiscard]] HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
-        [[nodiscard]] HRESULT QueryROI(ROIQuery query, ROIId id, ROIVisitor callback, void* userData);
+        [[nodiscard]] HRESULT QueryROI(
+            ROIQuery query,
+            ROIId id,
+            ROIVisitor callback,
+            void* userData);
 
         // --- 카메라 · 애니메이션 --- //
         HRESULT FitImage() noexcept;
