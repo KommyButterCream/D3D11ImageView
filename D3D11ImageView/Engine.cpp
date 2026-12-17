@@ -485,6 +485,16 @@ namespace D3D11ImageView
     {
         if (m_uiLayer)
         {
+            // 메뉴가 마우스 이동을 받는 동안 이전 ROI 강조가 남지 않도록 한다.
+            if (m_roiLayer)
+            {
+                m_roiLayer->Edit(
+                    EditAction::Leave,
+                    m_camera,
+                    position,
+                    1.0);
+            }
+
             m_uiLayer->OpenContextMenu(position);
         }
     }
@@ -494,6 +504,14 @@ namespace D3D11ImageView
         if (m_uiLayer)
         {
             m_uiLayer->CloseContextMenu();
+        }
+    }
+
+    void Engine::MenuInput(UI::MenuAction action, int index) noexcept
+    {
+        if (m_uiLayer)
+        {
+            m_uiLayer->MenuInput(action, index);
         }
     }
 
@@ -623,6 +641,15 @@ namespace D3D11ImageView
     }
 
     bool Engine::Update(double deltaSeconds) noexcept
+    {
+        // 두 애니메이션 모두 갱신한 뒤 다음 프레임이 필요한지 판단한다.
+        const bool camera = UpdateCamera(deltaSeconds);
+        const bool ui = m_uiLayer && m_uiLayer->IsVisible() && m_uiLayer->Update(deltaSeconds);
+
+        return camera || ui;
+    }
+
+    bool Engine::UpdateCamera(double deltaSeconds) noexcept
     {
         // false: 이번 프레임 이후 자동으로 계속 그릴 필요가 없음.
         // true : 애니메이션이 진행 중이므로 다음 프레임도 필요함.

@@ -667,6 +667,19 @@ namespace D3D11ImageView
                     result = S_OK;
                     break;
 
+                case RenderCommand::Type::MenuInput:
+                    if (command.m_menuAction == UI::MenuAction::Open)
+                    {
+                        m_engine.OpenContextMenu(command.viewPoint);
+                    }
+                    else
+                    {
+                        m_engine.MenuInput(command.m_menuAction, command.m_menuIndex);
+                    }
+
+                    result = S_OK;
+                    break;
+
                 case RenderCommand::Type::EditROI:
                     result = m_engine.EditROI(
                         command.m_action,

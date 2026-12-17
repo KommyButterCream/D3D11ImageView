@@ -8,57 +8,106 @@
 
 namespace D3D11ImageView::UI
 {
-    class ContextMenu
+    enum class MenuAction
     {
-    public:
-        void Open(Point2D position) noexcept;
-        void Close() noexcept;
-        void Shutdown() noexcept;
+        Open,
+        Hover,
+        Press,
+        Release,
+        Focus,
+        Activate,
+        Close
+    };
 
-        HRESULT Render(const FrameContext& frame);
+    enum class Command
+    {
+        Open,
+        Save,
+        Separator,
+        Crosshair
+    };
 
-    private:
-        enum class Command
+    struct MenuEntry
+    {
+        Command m_command;
+        const wchar_t* m_label;
+        const wchar_t* m_shortcut = L"";
+        bool m_enabled = true;
+        bool m_checked = false;
+        bool m_visible = true;
+        D2D1_RECT_F m_bounds{};
+
+        bool Selectable() const noexcept
         {
-            Open,
-            Save,
-            Separator,
-            Crosshair
-        };
+            return m_visible && m_enabled && m_command != Command::Separator;
+        }
+    };
 
-        struct Item
-        {
-            Command m_command;
-            const wchar_t* m_label;
-            const wchar_t* m_shortcut = L"";
-            bool m_enabled = true;
-            bool m_checked = false;
-            bool m_visible = true;
-
-            D2D1_RECT_F m_bounds{};
-            Microsoft::WRL::ComPtr<IDWriteTextLayout> m_text;
-            Microsoft::WRL::ComPtr<IDWriteTextLayout> m_hint;
-        };
-
-        void UpdateLayout(const FrameContext& frame);
-        HRESULT PrepareText(IDWriteFactory& factory);
-        HRESULT PrepareShadow(ID2D1DeviceContext& context);
-        void DrawItem(ID2D1DeviceContext& context, const Item& item);
-        void DrawIcon(ID2D1DeviceContext& context, Command command, float x, float y);
-
-        // 입력 위치만 화면 픽셀이다. 패널과 각 항목의 좌표는 DIP로 관리한다.
-        Point2D m_position{};
-        D2D1_POINT_2F m_origin{};
-        float m_height = 0.0f;
-        float m_scale = 1.0f;
-        bool m_open = false;
-
-        std::array<Item, 4> m_items{{
+    // 두 스레드가 같은 배치 규칙을 사용하되 그리기 자원은 공유하지 않는다.
+    struct MenuLayout
+    {
+        static constexpr int Count = 4;
+        std::array<MenuEntry, Count> m_entries{{
             { Command::Open, L"이미지 열기", L"Ctrl+O" },
             { Command::Save, L"이미지 저장", L"Ctrl+S" },
             { Command::Separator, L"" },
             { Command::Crosshair, L"십자선 표시" }
         }};
+
+        D2D1_POINT_2F m_origin{};
+        float m_height = 0.0f;
+        float m_scale = 1.0f;
+
+        void Arrange(
+            Point2D position,
+            float viewWidth,
+            float viewHeight,
+            float dpi) noexcept;
+
+        bool Contains(Point2D point) const noexcept;
+        int HitTest(Point2D point) const noexcept;
+        int Next(int current, int step) const noexcept;
+    };
+
+    class ContextMenu
+    {
+    public:
+        void Open(Point2D position) noexcept;
+        void Close() noexcept;
+        void Input(MenuAction action, int index) noexcept;
+        bool Update(double seconds) noexcept;
+
+        bool IsVisible() const noexcept
+        {
+            return m_open || m_opacity > 0.0f;
+        }
+
+        void Shutdown() noexcept;
+
+        HRESULT Render(const FrameContext& frame);
+
+    private:
+        struct Item
+        {
+            float m_highlight = 0.0f;
+            Microsoft::WRL::ComPtr<IDWriteTextLayout> m_text;
+            Microsoft::WRL::ComPtr<IDWriteTextLayout> m_hint;
+        };
+
+        HRESULT PrepareText(IDWriteFactory& factory);
+        HRESULT PrepareShadow(ID2D1DeviceContext& context);
+        void DrawItem(ID2D1DeviceContext& context, int index);
+        void DrawIcon(ID2D1DeviceContext& context, Command command, float x, float y);
+
+        // 입력 위치만 화면 픽셀이다. 패널과 각 항목의 좌표는 DIP로 관리한다.
+        Point2D m_position{};
+        MenuLayout m_layout{};
+        std::array<Item, MenuLayout::Count> m_items{};
+        bool m_open = false;
+        float m_opacity = 0.0f;
+        int m_hover = -1;
+        int m_pressed = -1;
+        double m_delay = 0.0;
 
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brush;
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_shadow;

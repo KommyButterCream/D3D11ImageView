@@ -35,7 +35,19 @@ namespace D3D11ImageView
     void UILayer::CloseContextMenu() noexcept
     {
         m_contextMenu.Close();
-        SetVisible(false);
+    }
+
+    void UILayer::MenuInput(UI::MenuAction action, int index) noexcept
+    {
+        m_contextMenu.Input(action, index);
+    }
+
+    bool UILayer::Update(double seconds) noexcept
+    {
+        const bool animate = m_contextMenu.Update(seconds);
+        SetVisible(m_contextMenu.IsVisible());
+
+        return animate;
     }
 
     void UILayer::Shutdown() noexcept

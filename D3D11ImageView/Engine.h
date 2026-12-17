@@ -22,6 +22,7 @@ namespace D3D11ImageView
     class ImageLayer;
     class ROILayer;
     class UILayer;
+    namespace UI { enum class MenuAction; }
 
 
 
@@ -56,6 +57,7 @@ namespace D3D11ImageView
 
         void OpenContextMenu(Point2D position) noexcept;
         void CloseContextMenu() noexcept;
+        void MenuInput(UI::MenuAction action, int index) noexcept;
 
         // --- ROI 목록 관리 ---
         // 검증·복사가 완료된 데이터를 렌더 스레드에서 전달한다.
@@ -123,6 +125,7 @@ namespace D3D11ImageView
     private:
         [[nodiscard]] bool HasImage() const noexcept;
 
+        bool UpdateCamera(double deltaSeconds) noexcept;
         void UpdateCameraForImage(bool fitToView) noexcept;
 
         HRESULT UploadImage(

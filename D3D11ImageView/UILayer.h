@@ -21,6 +21,8 @@ namespace D3D11ImageView
 
         void OpenContextMenu(Point2D position) noexcept;
         void CloseContextMenu() noexcept;
+        void MenuInput(UI::MenuAction action, int index) noexcept;
+        bool Update(double seconds) noexcept;
 
     private:
         UI::ContextMenu m_contextMenu;

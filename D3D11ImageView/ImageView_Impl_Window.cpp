@@ -62,6 +62,8 @@ namespace D3D11ImageView
 
         m_editMode = ROIEditMode::Select;
         m_editCapture = false;
+        m_menuOpen = false;
+        m_dragStarted = false;
 
         WNDCLASSEXW description{};
         description.style = CS_DBLCLKS;

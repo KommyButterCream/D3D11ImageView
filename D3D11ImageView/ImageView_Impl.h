@@ -7,6 +7,7 @@
 #include "Layer.h"
 #include "Engine.h"
 #include "PanVelocity.h"
+#include "UI/ContextMenu.h"
 #include "UniqueHandle.h"
 #include "TexturePoolTypes.h"
 
@@ -168,7 +169,8 @@ namespace D3D11ImageView
                 QueryROI,
                 SetROIEditMode,
                 SetROIChangeCallback,
-                EditROI
+                EditROI,
+                MenuInput
             };
 
             Type type = Type::Resize;
@@ -220,7 +222,10 @@ namespace D3D11ImageView
             // 추가·교체 명령만 사용하며, 외부 꼭짓점 배열과 독립적이다.
             std::unique_ptr<ROIInfo> m_roiData;
 
-            // 삭제하거나 선택할 ROI의 ID다.
+            UI::MenuAction m_menuAction = UI::MenuAction::Close;
+            int m_menuIndex = -1;
+
+            // ROI 입력과 조회 정보
             EditAction m_action = EditAction::Cancel;
             ROIQuery m_query = ROIQuery::Single;
             ROIEditMode m_mode = ROIEditMode::Select;
@@ -290,6 +295,12 @@ namespace D3D11ImageView
         void CancelInteraction() noexcept;
         void UpdatePan(POINT current);
 
+        // --- 메뉴 입력 --- //
+        void OpenMenu(POINT point);
+        void CloseMenu(bool activate = false);
+        void PostMenu(UI::MenuAction action, int index = -1, Point2D point = {});
+        bool HandleMenuInput(UINT message, WPARAM key, LPARAM location);
+
         // --- 렌더 요청 --- //
         HRESULT QueueRender() noexcept;
 
@@ -337,7 +348,14 @@ namespace D3D11ImageView
         bool m_ready = false; // 창과 렌더 스레드 초기화가 끝나 사용 가능한가
         bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
 
+        // --- 메뉴 입력 --- //
+        UI::MenuLayout m_menuLayout;
+        bool m_menuOpen = false;
+        int m_menuHover = -1;
+        int m_menuPressed = -1;
+
         // --- 입력 · 애니메이션 설정 --- //
+        bool m_dragStarted = false;
         bool m_panning = false;
         POINT m_lastMousePosition{};
         PanVelocity m_panVelocity;

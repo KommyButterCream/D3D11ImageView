@@ -1,7 +1,7 @@
 ﻿#include "ImageView_Impl.h"
 
 #include <windowsx.h> // for GET_X_LPARAM, GET_Y_LPARAM, GET_WHEEL_DELTA_WPARAM
-#include <cmath>      // for std::pow
+#include <cmath>      // for std::pow, std::abs
 #include <new>        // for std::bad_alloc
 #include <utility> // for std::move
 
@@ -12,6 +12,7 @@ namespace D3D11ImageView
 	void ImageView_Impl::StopPan() noexcept
 	{
 		m_panning = false;
+        m_dragStarted = false;
 
 		m_panVelocity.Reset();
 
@@ -23,6 +24,7 @@ namespace D3D11ImageView
 
 	void ImageView_Impl::CancelInteraction() noexcept
     {
+        CloseMenu();
         ReleaseEditCapture();
 
         if (m_editMode != ROIEditMode::Select && SUCCEEDED(CheckReady()))
@@ -62,6 +64,20 @@ namespace D3D11ImageView
 			return;
 		}
 
+        // 한 번 임계값을 넘으면 시작점으로 돌아와도 클릭으로 바꾸지 않는다.
+        if (!m_dragStarted)
+        {
+            const UINT dpi = GetDpiForWindow(m_window);
+
+            if (std::abs(current.x - m_lastMousePosition.x) < GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
+                std::abs(current.y - m_lastMousePosition.y) < GetSystemMetricsForDpi(SM_CYDRAG, dpi))
+            {
+                return;
+            }
+
+            m_dragStarted = true;
+        }
+
 		const Point2D delta{ static_cast<double>(current.x) - m_lastMousePosition.x,
 							static_cast<double>(current.y) - m_lastMousePosition.y };
 
@@ -86,6 +102,157 @@ namespace D3D11ImageView
 		}
 	}
 
+    // --- 컨텍스트 메뉴 --- //
+    void ImageView_Impl::PostMenu(UI::MenuAction action, int index, Point2D point)
+    {
+        RenderCommand command{};
+        command.type = RenderCommand::Type::MenuInput;
+        command.m_menuAction = action;
+        command.m_menuIndex = index;
+        command.viewPoint = point;
+        const HRESULT result = PostRenderCommand(std::move(command));
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+            m_menuOpen = false;
+            StopPan();
+        }
+    }
+
+    void ImageView_Impl::OpenMenu(POINT point)
+    {
+        RECT bounds{};
+        const auto dpi = GetDpiForWindow(m_window);
+
+        if (!dpi || !GetClientRect(m_window, &bounds) || bounds.right <= 0 || bounds.bottom <= 0)
+        {
+            StopPan();
+
+            return;
+        }
+
+        const Point2D position{ static_cast<double>(point.x), static_cast<double>(point.y) };
+
+        m_menuLayout.Arrange(
+            position,
+            static_cast<float>(bounds.right),
+            static_cast<float>(bounds.bottom),
+            static_cast<float>(dpi) / 96.0f);
+
+        m_menuOpen = true;
+        m_menuHover = -1;
+        m_menuPressed = -1;
+        PostMenu(UI::MenuAction::Open, -1, position);
+    }
+
+    void ImageView_Impl::CloseMenu(bool activate)
+    {
+        if (!m_menuOpen)
+        {
+            return;
+        }
+
+        // ReleaseCapture에서 WM_CAPTURECHANGED가 동기적으로 재진입한다.
+        m_menuOpen = false;
+        PostMenu(activate ? UI::MenuAction::Activate : UI::MenuAction::Close, m_menuHover);
+
+        if (m_window && GetCapture() == m_window)
+        {
+            ReleaseCapture();
+        }
+    }
+
+    bool ImageView_Impl::HandleMenuInput(UINT message, WPARAM key, LPARAM location)
+    {
+        switch (message)
+        {
+        case WM_CAPTURECHANGED:
+        case WM_SIZE:
+        case WM_DPICHANGED_AFTERPARENT:
+        case WM_DESTROY:
+            CloseMenu();
+
+            return false;
+
+        case WM_KEYDOWN:
+            if (key == VK_ESCAPE || key == VK_RETURN)
+            {
+                CloseMenu(key == VK_RETURN && m_menuHover >= 0);
+            }
+            else if (key == VK_UP || key == VK_DOWN)
+            {
+                m_menuPressed = -1;
+                m_menuHover = m_menuLayout.Next(m_menuHover, key == VK_UP ? -1 : 1);
+                PostMenu(UI::MenuAction::Focus, m_menuHover);
+            }
+
+            return true;
+
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONDBLCLK:
+        case WM_MBUTTONDOWN:
+            CloseMenu();
+
+            return true;
+
+        case WM_MOUSELEAVE:
+            m_menuHover = -1;
+            PostMenu(UI::MenuAction::Hover);
+
+            return true;
+
+        case WM_MOUSEMOVE:
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        case WM_LBUTTONUP:
+            break;
+
+        default:
+            return message >= WM_MOUSEFIRST && message <= WM_MOUSELAST;
+        }
+
+        const Point2D point{
+            static_cast<double>(GET_X_LPARAM(location)),
+            static_cast<double>(GET_Y_LPARAM(location))
+        };
+        const int hit = m_menuLayout.HitTest(point);
+
+        if (message == WM_MOUSEMOVE)
+        {
+            if (hit != m_menuHover)
+            {
+                m_menuHover = hit;
+                PostMenu(UI::MenuAction::Hover, hit);
+            }
+        }
+        else if (message == WM_LBUTTONUP)
+        {
+            m_menuHover = hit;
+
+            if (hit >= 0 && hit == m_menuPressed)
+            {
+                CloseMenu(true);
+            }
+            else
+            {
+                m_menuPressed = -1;
+                PostMenu(UI::MenuAction::Release, hit);
+            }
+        }
+        else if (!m_menuLayout.Contains(point))
+        {
+            CloseMenu();
+        }
+        else
+        {
+            m_menuPressed = m_menuHover = hit;
+            PostMenu(UI::MenuAction::Press, hit);
+        }
+
+        return true;
+    }
+
     // --- 윈도우 수명 · 메시지 진입점 --- //
 	LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 	{
@@ -95,6 +262,18 @@ namespace D3D11ImageView
 		{
 			return DefWindowProcW(m_window, message, wParam, lParam);
 		}
+
+        if (m_menuOpen && HandleMenuInput(message, wParam, lParam))
+        {
+            return 0;
+        }
+
+        if (m_panning && message == WM_KEYDOWN && wParam == VK_ESCAPE)
+        {
+            CancelInteraction();
+
+            return 0;
+        }
 
 		switch (message)
 		{
@@ -414,6 +593,7 @@ namespace D3D11ImageView
 		m_lastMousePosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 		m_panVelocity.Reset();
 		m_panning = true;
+        m_dragStarted = false;
 		m_panVelocity.AddSample({ static_cast<double>(m_lastMousePosition.x), static_cast<double>(m_lastMousePosition.y) });
 
 		return 0;
@@ -465,6 +645,16 @@ namespace D3D11ImageView
 		{
 			return 0;
 		}
+
+        if (!m_dragStarted)
+        {
+            // 팬의 캡처를 그대로 메뉴에 넘겨 창 밖 클릭까지 받는다.
+            m_panning = false;
+            m_panVelocity.Reset();
+            OpenMenu({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+
+            return 0;
+        }
 
 		const Point2D velocity = m_panVelocity.GetVelocity();
 		StopPan();
