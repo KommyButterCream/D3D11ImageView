@@ -230,8 +230,7 @@ namespace D3D11ImageView
             return;
         }
 
-        const auto action = activate && m_menuHover >= 0
-            ? m_menuLayout.m_entries[m_menuHover].m_command : UI::Command::Separator;
+        const auto action = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_command : UI::Command::Separator;
         const UINT id = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_id : 0;
         const auto callback = m_menuCallback;
         void* userData = m_menuUserData;
@@ -247,7 +246,12 @@ namespace D3D11ImageView
 
         if (action == UI::Command::Open || action == UI::Command::Save)
         {
-            m_lastFileResult = action == UI::Command::Open ? ShowOpenImageDialog() : ShowSaveImageDialog();
+            const HRESULT result = action == UI::Command::Open ? ShowOpenImageDialog() : ShowSaveImageDialog();
+
+            if (m_viewState == ViewState::Running)
+            {
+                m_lastFileResult = result;
+            }
         }
         else if (action == UI::Command::Crosshair)
         {
@@ -320,6 +324,7 @@ namespace D3D11ImageView
 		case WM_MOUSEWHEEL: return OnMouseWheel(wParam, lParam);
 		case WM_KEYDOWN: return OnKeyDown(wParam, lParam);
         case WM_KEYUP: return OnKeyUp(wParam, lParam);
+        case FileCompleted: return FinishFile(wParam);
         case WM_TIMER: return OnTimer(wParam, lParam);
 		case WM_ERASEBKGND: return OnEraseBkgnd();
 		case WM_DESTROY: return OnDestroy();
@@ -960,7 +965,12 @@ namespace D3D11ImageView
         {
             if (!(lParam & (static_cast<LPARAM>(1) << 30)))
             {
-                m_lastFileResult = wParam == 'O' ? ShowOpenImageDialog() : ShowSaveImageDialog();
+                const HRESULT result = wParam == 'O' ? ShowOpenImageDialog() : ShowSaveImageDialog();
+
+                if (m_viewState == ViewState::Running)
+                {
+                    m_lastFileResult = result;
+                }
             }
 
             return 0;
@@ -1049,9 +1059,7 @@ namespace D3D11ImageView
     {
         if (wParam == FileTimer)
         {
-            FinishFile();
-
-            return 0;
+            return FinishFile(m_fileSerial);
         }
 
         if (wParam != InspectorTimer)

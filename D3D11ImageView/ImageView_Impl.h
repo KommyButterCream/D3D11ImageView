@@ -86,6 +86,7 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT ShowSaveImageDialog();
         [[nodiscard]] bool IsFileOperationRunning() const noexcept;
         [[nodiscard]] HRESULT GetLastFileResult() const noexcept;
+        [[nodiscard]] HRESULT SetImageDecodeLimit(std::uint64_t bytes);
         [[nodiscard]] HRESULT SetImageFileCallback(ImageFileCallback callback, void* userData);
 
         // --- 십자선 --- //
@@ -335,10 +336,11 @@ namespace D3D11ImageView
         void UpdatePan(POINT current);
 
         // --- 메뉴 입력 --- //
+        static constexpr UINT FileCompleted = WM_APP + 0x146;
         static constexpr UINT_PTR FileTimer = 0x4946;
         HRESULT StartFile(ImageFileOperation operation, const wchar_t* path);
         HRESULT ShowFileDialog(ImageFileOperation operation);
-        void FinishFile();
+        LRESULT FinishFile(UINT_PTR serial);
         void StopFile() noexcept;
 
         Point2D TrackPointer(POINT cursor) const noexcept;
@@ -406,17 +408,25 @@ namespace D3D11ImageView
         ViewState m_viewState = ViewState::Empty;
         bool m_lifecycleBusy = false; // 창 생성·파괴 및 동기 대기 중 API 재진입 차단
 
-        // --- 메뉴 입력 --- //
-        // 파일 작업 결과는 스레드 종료 확인 후 UI에서 읽는다.
-        std::jthread m_fileThread;
-        ImageData m_decoded;
-        ImageFileOperation m_operation{};
-        HRESULT m_fileResult = E_PENDING;
+        // --- 이미지 파일 --- //
+        struct FileOperation
+        {
+            ImageFileOperation m_type{};
+            ImageData m_decoded;
+            HRESULT m_result = E_PENDING;
+            std::atomic<bool> m_completed = false;
+            std::jthread m_thread;
+        };
+
+        FileOperation m_file;
+        bool m_dialogOpen = false;
+        UINT_PTR m_fileSerial = 0;
+        std::uint64_t m_decodeLimit = 4ull * 1024 * 1024 * 1024;
         HRESULT m_lastFileResult = S_FALSE;
         ImageFileCallback m_fileCallback = nullptr;
         void* m_fileUserData = nullptr;
-        bool m_fileBusy = false;
 
+        // --- 메뉴 입력 --- //
         Point2D m_inspectorPoint{ -1, -1 };
         static constexpr D2D1_COLOR_F DefaultCrosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
         D2D1_COLOR_F m_crosshairColor = DefaultCrosshairColor;

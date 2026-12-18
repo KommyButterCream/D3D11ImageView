@@ -29,7 +29,7 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_window || m_lifecycleBusy || m_viewState == ViewState::Closing)
+        if (m_window || m_dialogOpen || m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }

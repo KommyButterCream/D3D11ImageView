@@ -166,6 +166,11 @@ namespace D3D11ImageView
         return m_impl->GetLastFileResult();
     }
 
+    HRESULT ImageView::SetImageDecodeLimit(std::uint64_t bytes)
+    {
+        return m_impl->SetImageDecodeLimit(bytes);
+    }
+
     HRESULT ImageView::SetImageFileCallback(ImageFileCallback callback, void* userData)
     {
         return m_impl->SetImageFileCallback(callback, userData);

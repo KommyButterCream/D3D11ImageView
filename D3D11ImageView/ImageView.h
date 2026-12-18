@@ -147,6 +147,7 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ShowSaveImageDialog();
         [[nodiscard]] D3D11IMAGEVIEW_API bool IsFileOperationRunning() const noexcept;
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastFileResult() const noexcept;
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageDecodeLimit(std::uint64_t bytes);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageFileCallback(ImageFileCallback callback, void* userData);
 
         // --- 십자선 --- //
@@ -184,10 +185,7 @@ namespace D3D11ImageView
 
         // 세 조회 함수는 렌더 스레드에서 Snapshot을 전달하며 반환 후 콜백과 userData를 보관하지 않는다.
         // ROI와 꼭짓점은 각 콜백 안에서만 유효하다. 보관하려면 값을 복사한다.
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(
-            ROIId id,
-            ROIVisitor callback,
-            void* userData);
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(ROIId id, ROIVisitor callback, void* userData);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadSelectedROI(ROIVisitor callback, void* userData);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadAllROIs(ROIVisitor callback, void* userData);
 

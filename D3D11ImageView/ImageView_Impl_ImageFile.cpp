@@ -2,6 +2,7 @@
 #include "ImageCodec.h"
 
 #include <shobjidl.h>
+#include <cstdint> // for std::uint64_t
 #include <filesystem> // for std::filesystem::absolute
 #include <memory> // for std::unique_ptr
 #include <new> // for std::bad_alloc
@@ -39,12 +40,36 @@ namespace D3D11ImageView
 
     bool ImageView_Impl::IsFileOperationRunning() const noexcept
     {
-        return m_fileBusy;
+        return m_dialogOpen || m_file.m_thread.joinable();
     }
 
     HRESULT ImageView_Impl::GetLastFileResult() const noexcept
     {
-        return m_fileBusy ? E_PENDING : m_lastFileResult;
+        return IsFileOperationRunning() ? E_PENDING : m_lastFileResult;
+    }
+
+    HRESULT ImageView_Impl::SetImageDecodeLimit(std::uint64_t bytes)
+    {
+        const HRESULT ready = CheckReady();
+
+        if (FAILED(ready))
+        {
+            return ready;
+        }
+
+        if (IsFileOperationRunning())
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        if (!bytes)
+        {
+            return E_INVALIDARG;
+        }
+
+        m_decodeLimit = bytes;
+
+        return S_OK;
     }
 
     HRESULT ImageView_Impl::SetImageFileCallback(ImageFileCallback callback, void* userData)
@@ -54,6 +79,11 @@ namespace D3D11ImageView
         if (FAILED(ready))
         {
             return ready;
+        }
+
+        if (IsFileOperationRunning())
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
         }
 
         m_fileCallback = callback;
@@ -71,7 +101,7 @@ namespace D3D11ImageView
             return ready;
         }
 
-        if (m_fileBusy)
+        if (IsFileOperationRunning())
         {
             return HRESULT_FROM_WIN32(ERROR_BUSY);
         }
@@ -95,29 +125,36 @@ namespace D3D11ImageView
             }
         }
 
-        if (!SetTimer(m_window, FileTimer, 25, nullptr))
+        // 완료 메시지 유실 또는 중첩 대기 중 처리가 보류된 경우만 보완한다.
+        if (!SetTimer(m_window, FileTimer, 500, nullptr))
         {
             return E_FAIL;
         }
 
-        m_operation = operation;
-        m_fileBusy = true;
+        m_file.m_type = operation;
+        m_file.m_completed.store(false);
+        ++m_fileSerial;
 
         try
         {
-            m_fileThread = std::jthread(
-                [this, file = std::filesystem::absolute(path), original = std::move(original)](std::stop_token stop)
+            m_file.m_thread = std::jthread(
+                [&job = m_file, window = m_window, serial = m_fileSerial, limit = m_decodeLimit,
+                    file = std::filesystem::absolute(path), original = std::move(original)](std::stop_token stop)
                 {
-                    Apartment com{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
-                    m_fileResult = com.result;
-
-                    if (FAILED(com.result))
-                    {
-                        return;
-                    }
-
                     try
                     {
+                        Apartment com{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
+
+                        if (FAILED(com.result))
+                        {
+                            throw com.result;
+                        }
+
+                        if (stop.stop_requested())
+                        {
+                            throw E_ABORT;
+                        }
+
                         ImageCodec codec(stop);
 
                         if (original)
@@ -126,22 +163,29 @@ namespace D3D11ImageView
                         }
                         else
                         {
-                            codec.Load(file.c_str(), m_decoded);
+                            codec.Load(file.c_str(), job.m_decoded, limit);
                         }
 
-                        m_fileResult = S_OK;
+                        job.m_result = S_OK;
                     }
                     catch (HRESULT error)
                     {
-                        m_fileResult = error;
+                        job.m_result = error;
                     }
                     catch (const std::bad_alloc&)
                     {
-                        m_fileResult = E_OUTOFMEMORY;
+                        job.m_result = E_OUTOFMEMORY;
                     }
                     catch (...)
                     {
-                        m_fileResult = E_FAIL;
+                        job.m_result = E_FAIL;
+                    }
+
+                    job.m_completed.store(true);
+
+                    if (!stop.stop_requested())
+                    {
+                        PostMessageW(window, FileCompleted, serial, 0);
                     }
                 });
 
@@ -150,62 +194,75 @@ namespace D3D11ImageView
         catch (...)
         {
             KillTimer(m_window, FileTimer);
-            m_fileBusy = false;
 
             return E_FAIL;
         }
     }
 
-    void ImageView_Impl::FinishFile()
+    LRESULT ImageView_Impl::FinishFile(UINT_PTR serial)
     {
-        // 모달 대화상자와 동기 렌더 대기 중에는 완료 처리를 재진입하지 않는다.
-        if (!m_fileThread.joinable() || m_lifecycleBusy ||
-            WaitForSingleObject(m_fileThread.native_handle(), 0) != WAIT_OBJECT_0)
+        // 이전 작업의 지연 메시지와 동기 대기 중 재진입을 거른다.
+        if (serial != m_fileSerial ||
+            m_lifecycleBusy || 
+            !m_file.m_thread.joinable() ||
+            !m_file.m_completed.load())
         {
-            return;
+            return 0;
         }
 
         KillTimer(m_window, FileTimer);
-        m_fileThread.join();
-        HRESULT result = m_fileResult;
 
-        if (SUCCEEDED(result) && m_operation == ImageFileOperation::Open)
+        // 완료 플래그 이후 작업자는 결과를 건드리지 않는다. 화면 반영까지 작업 중 상태를 유지한다.
+        const auto operation = m_file.m_type;
+        HRESULT result = m_file.m_result;
+
+        if (SUCCEEDED(result) && operation == ImageFileOperation::Open)
         {
+            auto& decoded = m_file.m_decoded;
             RenderCommand command{};
-            command.type = m_decoded.m_format == DXGI_FORMAT_R8_UNORM
-                ? RenderCommand::Type::SetImageGray8 : RenderCommand::Type::SetImageBGRA8;
-            command.width = m_decoded.m_size.m_width;
-            command.height = m_decoded.m_size.m_height;
-            command.stride = m_decoded.m_stride;
-            command.pixels = std::move(m_decoded.m_pixels);
+            command.type = 
+                decoded.m_format == DXGI_FORMAT_R8_UNORM
+                ? RenderCommand::Type::SetImageGray8 
+                : RenderCommand::Type::SetImageBGRA8;
+            command.width = decoded.m_size.m_width;
+            command.height = decoded.m_size.m_height;
+            command.stride = decoded.m_stride;
+            command.pixels = std::move(decoded.m_pixels);
             result = PostRenderCommandAndWait(std::move(command));
+
+            // 렌더 명령 대기 중 창이 파괴되면 StopFile이 이미 상태를 정리했다.
+            if (m_viewState != ViewState::Running)
+            {
+                return 0;
+            }
         }
 
-        m_decoded = {};
+        m_file.m_thread.join();
+        m_file.m_decoded = {};
         m_lastFileResult = result;
-        m_fileBusy = false;
 
         if (m_fileCallback)
         {
-            m_fileCallback(m_fileUserData, m_operation, result);
+            m_fileCallback(m_fileUserData, operation, result);
         }
+
+        return 0;
     }
 
     void ImageView_Impl::StopFile() noexcept
     {
-        if (m_fileThread.joinable())
+        if (m_file.m_thread.joinable())
         {
             if (m_window)
             {
                 KillTimer(m_window, FileTimer);
             }
 
-            m_fileThread.request_stop();
-            m_fileThread.join();
+            m_file.m_thread.request_stop();
+            m_file.m_thread.join();
         }
 
-        m_decoded = {};
-        m_fileBusy = false;
+        m_file.m_decoded = {};
         m_lastFileResult = S_FALSE;
         m_fileCallback = nullptr;
         m_fileUserData = nullptr;
@@ -221,15 +278,8 @@ namespace D3D11ImageView
         return ShowFileDialog(ImageFileOperation::Save);
     }
 
-    HRESULT ImageView_Impl::ShowFileDialog(ImageFileOperation operation)
+    static HRESULT SelectImagePath(HWND owner, ImageFileOperation operation, PWSTR& name) noexcept
     {
-        HRESULT result = CheckReady();
-
-        if (FAILED(result) || m_fileBusy)
-        {
-            return FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_BUSY);
-        }
-
         Apartment com{ CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED) };
 
         if (FAILED(com.result))
@@ -239,8 +289,11 @@ namespace D3D11ImageView
 
         const bool save = operation == ImageFileOperation::Save;
         Microsoft::WRL::ComPtr<IFileDialog> dialog;
-        result = CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog,
-            nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.GetAddressOf()));
+        HRESULT result = CoCreateInstance(
+            save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog,
+            nullptr, 
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(dialog.GetAddressOf()));
 
         if (FAILED(result))
         {
@@ -251,6 +304,7 @@ namespace D3D11ImageView
             { L"PNG", L"*.png" }, { L"JPEG", L"*.jpg;*.jpeg" },
             { L"BMP", L"*.bmp" }, { L"TIFF", L"*.tif;*.tiff" }
         };
+
         const COMDLG_FILTERSPEC images{ L"이미지", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif" };
         result = save ? dialog->SetFileTypes(4, filters) : dialog->SetFileTypes(1, &images);
 
@@ -276,9 +330,12 @@ namespace D3D11ImageView
             return result;
         }
 
-        m_fileBusy = true;
-        result = dialog->Show(GetAncestor(m_window, GA_ROOT));
-        m_fileBusy = false;
+        if (!IsWindow(owner))
+        {
+            return E_ABORT;
+        }
+
+        result = dialog->Show(owner);
 
         if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
         {
@@ -292,19 +349,38 @@ namespace D3D11ImageView
             result = dialog->GetResult(item.GetAddressOf());
         }
 
-        PWSTR name = nullptr;
-
         if (SUCCEEDED(result))
         {
             result = item->GetDisplayName(SIGDN_FILESYSPATH, &name);
         }
 
-        if (FAILED(result))
+        return result;
+    }
+
+    HRESULT ImageView_Impl::ShowFileDialog(ImageFileOperation operation)
+    {
+        const HRESULT result = CheckReady();
+
+        if (FAILED(result) || IsFileOperationRunning())
         {
-            return result;
+            return FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_BUSY);
         }
 
+        PWSTR name = nullptr;
+        m_dialogOpen = true;
+        const HRESULT selected = SelectImagePath(GetAncestor(m_window, GA_ROOT), operation, name);
+        m_dialogOpen = false;
         std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(name, CoTaskMemFree);
+
+        if (m_viewState != ViewState::Running)
+        {
+            return E_ABORT;
+        }
+
+        if (selected != S_OK)
+        {
+            return selected;
+        }
 
         return StartFile(operation, path.get());
     }

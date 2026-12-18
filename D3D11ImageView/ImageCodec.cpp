@@ -4,6 +4,7 @@
 #include <cwchar> // for std::wcsrchr
 #include <filesystem> // for std::filesystem::path
 #include <climits> // for INT_MAX, UINT_MAX
+#include <cstdint> // for std::uint64_t
 #include <cstddef> // for std::size_t
 #include <vector> // for std::vector
 
@@ -22,15 +23,24 @@ namespace D3D11ImageView
 
     ImageCodec::ImageCodec(std::stop_token stop) : m_stop(stop)
     {
-        CheckCodec(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+        CheckCodec(CoCreateInstance(
+            CLSID_WICImagingFactory, 
+            nullptr, 
+            CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(m_factory.GetAddressOf())));
     }
 
-    void ImageCodec::Load(const wchar_t* path, ImageData& output)
+    void ImageCodec::Load(const wchar_t* path, ImageData& output, std::uint64_t limit)
     {
         Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
-        CheckCodec(m_factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
-            WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf()));
+
+        CheckCodec(m_factory->CreateDecoderFromFilename(
+            path,
+            nullptr,
+            GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+            decoder.GetAddressOf()));
+
         Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
         CheckCodec(decoder->GetFrame(0, frame.GetAddressOf()));
 
@@ -38,23 +48,49 @@ namespace D3D11ImageView
         GUID format{};
         CheckCodec(frame->GetSize(&width, &height));
         CheckCodec(frame->GetPixelFormat(&format));
+
         const bool gray = format == GUID_WICPixelFormat8bppGray;
         const UINT bytes = gray ? 1 : 4;
 
-        if (!width || !height || width > INT_MAX || height > INT_MAX || width > UINT_MAX / bytes)
+        if (!width || !height ||
+            width > INT_MAX || height > INT_MAX ||
+            width > UINT_MAX / bytes)
         {
             throw WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
         }
 
+        // 먼저 나눠서 검사하면 전체 크기를 곱할 때의 오버플로도 피할 수 있다.
+        const UINT stride = width * bytes;
+
+        if (height > limit / stride || 
+            height > output.m_pixels.max_size() / stride)
+        {
+            throw WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
+        }
+
+        if (m_stop.stop_requested())
+        {
+            throw E_ABORT;
+        }
+
         Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
         CheckCodec(m_factory->CreateFormatConverter(converter.GetAddressOf()));
-        CheckCodec(converter->Initialize(frame.Get(),
+        CheckCodec(converter->Initialize(
+            frame.Get(),
             gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA,
-            WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
+            WICBitmapDitherTypeNone, 
+            nullptr,
+            0,
+            WICBitmapPaletteTypeCustom));
 
         output.m_size = { width, height };
-        output.m_stride = width * bytes;
+        output.m_stride = stride;
         output.m_format = gray ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+        if (m_stop.stop_requested())
+        {
+            throw E_ABORT;
+        }
+
         output.m_pixels.resize(static_cast<std::size_t>(height) * output.m_stride);
 
         // WIC의 버퍼 크기는 UINT이므로 전체 바이트 수를 한 번에 전달하지 않는다.
@@ -67,8 +103,13 @@ namespace D3D11ImageView
 
             const UINT rows = (std::min)({ height - y, 128u, UINT_MAX / output.m_stride });
             WICRect area{ 0, static_cast<INT>(y), static_cast<INT>(width), static_cast<INT>(rows) };
-            CheckCodec(converter->CopyPixels(&area, output.m_stride, rows * output.m_stride,
+
+            CheckCodec(converter->CopyPixels(
+                &area, 
+                output.m_stride, 
+                rows * output.m_stride,
                 output.m_pixels.data() + static_cast<std::size_t>(y) * output.m_stride));
+
             y += rows;
         }
     }
@@ -132,8 +173,10 @@ namespace D3D11ImageView
     void ImageCodec::Encode(const wchar_t* path, const ImageData& image, REFGUID container)
     {
         Microsoft::WRL::ComPtr<IWICStream> stream;
+
         CheckCodec(m_factory->CreateStream(stream.GetAddressOf()));
         CheckCodec(stream->InitializeFromFilename(path, GENERIC_WRITE));
+
         Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
         CheckCodec(m_factory->CreateEncoder(container, nullptr, encoder.GetAddressOf()));
         CheckCodec(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
@@ -141,6 +184,7 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
         Microsoft::WRL::ComPtr<IPropertyBag2> options;
         CheckCodec(encoder->CreateNewFrame(frame.GetAddressOf(), options.GetAddressOf()));
+
         const bool jpeg = container == GUID_ContainerFormatJpeg;
 
         if (jpeg)
@@ -151,16 +195,18 @@ namespace D3D11ImageView
             VARIANT value{};
             value.vt = VT_R4;
             value.fltVal = 0.95f;
+
             CheckCodec(options->Write(1, &property, &value));
         }
 
         CheckCodec(frame->Initialize(options.Get()));
+
         const auto [width, height] = image.m_size;
         CheckCodec(frame->SetSize(width, height));
+
         const bool gray = image.m_format == DXGI_FORMAT_R8_UNORM;
         const bool bgr = container == GUID_ContainerFormatBmp || (jpeg && !gray);
-        const GUID requested = bgr ? GUID_WICPixelFormat24bppBGR :
-            (gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA);
+        const GUID requested = bgr ? GUID_WICPixelFormat24bppBGR : (gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA);
         GUID actual = requested;
         CheckCodec(frame->SetPixelFormat(&actual));
 

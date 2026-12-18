@@ -3,6 +3,7 @@
 #include "ImageData.h"
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <cstdint> // for std::uint64_t
 #include <stop_token> // for std::stop_token
 
 namespace D3D11ImageView
@@ -12,7 +13,7 @@ namespace D3D11ImageView
     {
     public:
         explicit ImageCodec(std::stop_token stop);
-        void Load(const wchar_t* path, ImageData& output);
+        void Load(const wchar_t* path, ImageData& output, std::uint64_t limit);
         void Save(const wchar_t* path, const ImageData& image);
 
     private:
