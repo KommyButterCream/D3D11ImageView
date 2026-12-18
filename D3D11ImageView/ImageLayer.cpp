@@ -638,13 +638,16 @@ namespace D3D11ImageView
                 }
             }
 
-            if (m_fallbackLod)
+            // 같은 LOD의 가시 타일은 prepare에서 이미 보호했다.
+            // 다른 LOD로 전환할 때는 줌을 되돌려도 빈 영역이 생기지 않도록 주변을 남긴다.
+            if (m_fallbackLod && (*m_fallbackLod != readyLevel || *m_fallbackLod != *m_displayedLod))
             {
                 TileCache::LodSize fallbackSize{};
                 TileCache::TileRange fallbackRange{};
+
                 if (getRange(*m_fallbackLod, fallbackSize, fallbackRange))
                 {
-                    m_tileCache.ProtectGpuLod(*m_fallbackLod);
+                    m_tileCache.ProtectGpuTileRange(*m_fallbackLod, fallbackRange, 1);
                 }
             }
 

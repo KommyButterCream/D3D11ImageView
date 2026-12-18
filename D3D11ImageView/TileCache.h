@@ -133,12 +133,14 @@ namespace D3D11ImageView
 			TileRange& range,
 			std::uint32_t level = 0) const noexcept;
 
-		// GPU 자원을 생성하지 않는다. 반환된 SRV의 소유권은 캐시에 있다.
+        // 타일의 최근 사용 시점을 구분할 프레임 번호를 갱신한다.
         void BeginFrame() noexcept;
 
         // 이번 프레임에 사용한 타일은 보호하고 오래된 타일부터 정리한다.
         void TrimGpuCache() noexcept;
-        void ProtectGpuLod(std::uint32_t level) noexcept;
+
+        // 이미 캐싱된 타일만 보호한다. margin은 가시 범위 주변에 남길 타일 수다.
+        void ProtectGpuTileRange(std::uint32_t level, const TileRange& range, std::uint32_t margin) noexcept;
 
         // 원본은 별도로 유지한다. 캐시가 소유한 CPU 축소본의 용량을 집계한다.
         [[nodiscard]] std::uint64_t GetCpuLodBytes() const noexcept;
@@ -147,10 +149,9 @@ namespace D3D11ImageView
         [[nodiscard]] std::uint64_t GetOriginalImageBytes() const noexcept;
         void SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept { m_cpuLodBudgetBytes = bytes; }
         [[nodiscard]] std::uint64_t GetCpuLodBudgetBytes() const noexcept { return m_cpuLodBudgetBytes; }
-        void TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel,
-            std::uint32_t fallbackLevel = 0) noexcept;
+        void TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel, std::uint32_t fallbackLevel = 0) noexcept;
 
-
+        // GPU 자원을 생성하지 않는다. 반환된 SRV의 소유권은 캐시에 있다.
         [[nodiscard]] bool TryGetCachedTile(TileIndex index, ID3D11ShaderResourceView*& imageView) noexcept;
 
 		// device는 이 TileCache를 소유한 ImageLayer의 장치를 사용한다.

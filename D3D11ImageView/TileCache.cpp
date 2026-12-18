@@ -523,18 +523,44 @@ namespace D3D11ImageView
         }
     }
 
-    void TileCache::ProtectGpuLod(std::uint32_t level) noexcept
+    void TileCache::ProtectGpuTileRange(std::uint32_t level, const TileRange& range, std::uint32_t margin) noexcept
     {
-        if (level >= m_tilesByLod.size())
+        if (level >= m_tilesByLod.size() ||
+            m_tilesByLod[level].empty() ||
+            range.m_firstColumn >= range.m_endColumn ||
+            range.m_firstRow >= range.m_endRow)
         {
             return;
         }
 
-        for (auto& tile : m_tilesByLod[level])
+        const auto columns = GetColumnCount(level);
+        const auto rows = GetRowCount(level);
+
+        if (range.m_endColumn > columns || range.m_endRow > rows)
         {
-            if (tile.m_imageView)
+            return;
+        }
+
+        // 먼저 여유 폭을 제한해 이미지 양 끝에서 부호 없는 정수의 범위를 넘지 않게 한다.
+        const auto firstColumn = range.m_firstColumn - (std::min)(margin, range.m_firstColumn);
+        const auto firstRow = range.m_firstRow - (std::min)(margin, range.m_firstRow);
+        const auto endColumn = range.m_endColumn + (std::min)(margin, columns - range.m_endColumn);
+        const auto endRow = range.m_endRow + (std::min)(margin, rows - range.m_endRow);
+        auto& slots = m_tilesByLod[level];
+
+        // 화면 밖 타일은 마지막 사용 시점을 유지해 예산 초과 시 LRU 후보로 남긴다.
+        for (auto row = firstRow; row < endRow; ++row)
+        {
+            const auto offset = static_cast<std::size_t>(row) * columns;
+
+            for (auto column = firstColumn; column < endColumn; ++column)
             {
-                tile.m_lastUsedFrame = m_currentFrame;
+                auto& tile = slots[offset + column];
+
+                if (tile.m_imageView)
+                {
+                    tile.m_lastUsedFrame = m_currentFrame;
+                }
             }
         }
     }
