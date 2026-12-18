@@ -29,9 +29,8 @@ namespace D3D11ImageView
 
         if (m_editMode != ROIEditMode::Select && SUCCEEDED(CheckReady()))
         {
-            RenderCommand cancel{};
-            cancel.type = RenderCommand::Type::EditROI;
-            cancel.m_action = EditAction::Cancel;
+            RenderCommand cancel(RenderCommand::Type::EditROI);
+            cancel.Motion().m_action = EditAction::Cancel;
             const HRESULT hr = PostRenderCommand(std::move(cancel));
 
             if (FAILED(hr))
@@ -47,8 +46,7 @@ namespace D3D11ImageView
 			return;
 		}
 
-		RenderCommand command{};
-		command.type = RenderCommand::Type::StopAnimation;
+		RenderCommand command(RenderCommand::Type::StopAnimation);
 
 		const HRESULT result = PostRenderCommand(std::move(command));
 		if (FAILED(result))
@@ -128,9 +126,8 @@ namespace D3D11ImageView
             return;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::Inspector;
-        command.viewPoint = point;
+        RenderCommand command(RenderCommand::Type::Inspector);
+        command.Motion().m_point = point;
         const HRESULT result = PostRenderCommand(std::move(command));
 
         if (FAILED(result))
@@ -159,14 +156,14 @@ namespace D3D11ImageView
     // --- 컨텍스트 메뉴 --- //
     void ImageView_Impl::PostMenu(UI::MenuAction action, int index, Point2D point)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::MenuInput;
+        RenderCommand command(RenderCommand::Type::MenuInput);
+        auto& overlay = command.Overlay();
         // 열기 명령만 목록을 소유한다. 콜백과 사용자 포인터는 UI 스레드에 남긴다.
         if (action == UI::MenuAction::Open)
         {
-            command.m_menuLayout.reset(new (std::nothrow) UI::MenuLayout(m_menuLayout));
+            overlay.m_layout.reset(new (std::nothrow) UI::MenuLayout(m_menuLayout));
 
-            if (!command.m_menuLayout)
+            if (!overlay.m_layout)
             {
                 m_lastResult = E_OUTOFMEMORY;
                 m_menuOpen = false;
@@ -176,9 +173,9 @@ namespace D3D11ImageView
             }
         }
 
-        command.m_menuAction = action;
-        command.m_menuIndex = index;
-        command.viewPoint = point;
+        overlay.m_action = action;
+        overlay.m_index = index;
+        overlay.m_point = point;
         const HRESULT result = PostRenderCommand(std::move(command));
 
         if (FAILED(result))
@@ -429,10 +426,10 @@ namespace D3D11ImageView
 			return 0;
 		}
 
-		RenderCommand command{};
-		command.type = RenderCommand::Type::Resize;
-		command.width = static_cast<UINT>(bounds.right);
-		command.height = static_cast<UINT>(bounds.bottom);
+		RenderCommand command(RenderCommand::Type::Resize);
+		auto& size = command.Control();
+		size.m_width = static_cast<UINT>(bounds.right);
+		size.m_height = static_cast<UINT>(bounds.bottom);
 
 		const HRESULT result = PostRenderCommand(std::move(command));
 		if (FAILED(result))
@@ -528,14 +525,14 @@ namespace D3D11ImageView
             return 0;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SelectROIAt;
-        command.viewPoint =
+        RenderCommand command(RenderCommand::Type::SelectROIAt);
+        auto& motion = command.Motion();
+        motion.m_point =
         {
             static_cast<double>(GET_X_LPARAM(lParam)),
             static_cast<double>(GET_Y_LPARAM(lParam))
         };
-        command.m_dpiScale = static_cast<double>(dpi) / 96.0;
+        motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
         const HRESULT result = PostRenderCommand(std::move(command));
 
@@ -624,11 +621,11 @@ namespace D3D11ImageView
             m_editCapture = true;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::EditROI;
-        command.m_action = action;
-        command.viewPoint = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
-        command.m_dpiScale = static_cast<double>(dpi) / 96.0;
+        RenderCommand command(RenderCommand::Type::EditROI);
+        auto& motion = command.Motion();
+        motion.m_action = action;
+        motion.m_point = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
+        motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
         const HRESULT result = PostRenderCommand(std::move(command));
 
@@ -679,8 +676,7 @@ namespace D3D11ImageView
 			return 0;
 		}
 
-		RenderCommand command{};
-		command.type = RenderCommand::Type::StopAnimation;
+		RenderCommand command(RenderCommand::Type::StopAnimation);
 
 		const HRESULT result = PostRenderCommand(std::move(command));
 		if (FAILED(result))
@@ -823,9 +819,8 @@ namespace D3D11ImageView
 		const Point2D velocity = m_panVelocity.GetVelocity();
 		StopPan();
 
-		RenderCommand command{};
-		command.type = RenderCommand::Type::StartPanInertia;
-		command.velocity = velocity;
+		RenderCommand command(RenderCommand::Type::StartPanInertia);
+		command.Motion().m_point = velocity;
 
 		const HRESULT result = PostRenderCommand(std::move(command));
 		if (FAILED(result))
@@ -996,9 +991,8 @@ namespace D3D11ImageView
             {
                 ReleaseEditCapture();
 
-                RenderCommand edit{};
-                edit.type = RenderCommand::Type::EditROI;
-                edit.m_action = wParam == VK_ESCAPE ? EditAction::Cancel : EditAction::Delete;
+                RenderCommand edit(RenderCommand::Type::EditROI);
+                edit.Motion().m_action = wParam == VK_ESCAPE ? EditAction::Cancel : EditAction::Delete;
 
                 result = PostRenderCommand(std::move(edit));
 
@@ -1027,8 +1021,7 @@ namespace D3D11ImageView
 				return 0;
 			}
 
-			RenderCommand command{};
-			command.type = RenderCommand::Type::ToggleImageVisible;
+			RenderCommand command(RenderCommand::Type::ToggleImageVisible);
 
 			result = PostRenderCommand(std::move(command));
 		}

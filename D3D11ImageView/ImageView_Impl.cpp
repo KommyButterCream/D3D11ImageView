@@ -69,9 +69,8 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetImageTexture;
-        command.texture = texture; // ComPtr가 AddRef하여 DLL의 참조 확보
+        RenderCommand command(RenderCommand::Type::SetImageTexture);
+        command.Texture().m_texture = texture; // ComPtr가 AddRef하여 DLL의 참조 확보
 
         return PostRenderCommand(std::move(command));
     }
@@ -108,11 +107,11 @@ namespace D3D11ImageView
 
         UniqueHandle ownedHandle(duplicatedHandle);
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetImageSharedTexture;
-        command.sharedHandle = std::move(ownedHandle);
-        command.acquireKey = acquireKey;
-        command.releaseKey = releaseKey;
+        RenderCommand command(RenderCommand::Type::SetImageSharedTexture);
+        auto& external = command.Texture();
+        external.m_sharedHandle = std::move(ownedHandle);
+        external.m_acquireKey = acquireKey;
+        external.m_releaseKey = releaseKey;
 
         return PostRenderCommand(std::move(command));
     }
@@ -139,8 +138,7 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::ClearImage() noexcept
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::ClearImage;
+        RenderCommand command(RenderCommand::Type::ClearImage);
 
         return PostRenderCommand(std::move(command));
     }
@@ -218,9 +216,8 @@ namespace D3D11ImageView
         }
 
         registration->m_poolGeneration = generation;
-        RenderCommand command{};
-        command.type = RenderCommand::Type::RegisterTexturePool;
-        command.poolRegistration = std::move(registration);
+        RenderCommand command(RenderCommand::Type::RegisterTexturePool);
+        command.Pool().m_registration = std::move(registration);
 
         const HRESULT result = PostPoolCommandAndWait(std::move(command));
 
@@ -251,9 +248,9 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::SubmitTextureFrame(const SharedFrameId& frame)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SubmitTextureFrame;
-        command.frame = frame;
+        RenderCommand command(RenderCommand::Type::SubmitTextureFrame);
+        auto& submission = command.Frame();
+        submission.m_frame = frame;
 
         // 해제 요청이 검증과 접수 사이에 끼어들지 않도록 한다.
         std::lock_guard<std::mutex> lock(m_commandMutex);
@@ -275,8 +272,8 @@ namespace D3D11ImageView
             return validation;
         }
 
-        command.onFrameReturned = m_frameReturnedCallback;
-        command.frameUserData = m_frameReturnedUserData;
+        submission.m_callback = m_frameReturnedCallback;
+        submission.m_userData = m_frameReturnedUserData;
 
         const HRESULT result = EnqueueRenderCommandLocked(command);
 
@@ -329,9 +326,8 @@ namespace D3D11ImageView
             m_poolChanging = true;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::UnregisterTexturePool;
-        command.poolGeneration = poolGeneration;
+        RenderCommand command(RenderCommand::Type::UnregisterTexturePool);
+        command.Pool().m_generation = poolGeneration;
 
         const HRESULT result = PostPoolCommandAndWait(std::move(command));
 
@@ -362,18 +358,16 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::AddLayer;
-        command.layer = std::move(layer);
+        RenderCommand command(RenderCommand::Type::AddLayer);
+        command.OwnedLayer() = std::move(layer);
 
         return PostRenderCommand(std::move(command));
     }
 
     HRESULT ImageView_Impl::SetImageVisible(bool visible) noexcept
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetImageVisible;
-        command.enabled = visible;
+        RenderCommand command(RenderCommand::Type::SetImageVisible);
+        command.Control().m_enabled = visible;
 
         return PostRenderCommand(std::move(command));
     }
@@ -381,10 +375,10 @@ namespace D3D11ImageView
     // --- 십자선 --- //
     HRESULT ImageView_Impl::PostCrosshair(Point2D point, D2D1_COLOR_F color)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::Crosshair;
-        command.viewPoint = point;
-        command.m_color = color;
+        RenderCommand command(RenderCommand::Type::Crosshair);
+        auto& overlay = command.Overlay();
+        overlay.m_point = point;
+        overlay.m_color = color;
         const HRESULT result = PostRenderCommand(std::move(command));
 
         if (SUCCEEDED(result))
@@ -556,11 +550,11 @@ namespace D3D11ImageView
 
         try
         {
-            RenderCommand command{};
-            command.type = type;
-            command.m_roiData = std::make_unique<ROIInfo>();
+            RenderCommand command(type);
+            auto& roi = command.ROI();
+            roi.m_item = std::make_unique<ROIInfo>();
 
-            const HRESULT copyResult = CopyROIInput(input, *command.m_roiData);
+            const HRESULT copyResult = CopyROIInput(input, *roi.m_item);
 
             if (FAILED(copyResult))
             {
@@ -603,34 +597,30 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::RemoveROI;
-        command.m_roiId = id;
+        RenderCommand command(RenderCommand::Type::RemoveROI);
+        command.ROI().m_id = id;
 
         return PostRenderCommandAndWait(std::move(command));
     }
 
     HRESULT ImageView_Impl::ClearROIs()
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::ClearROIs;
+        RenderCommand command(RenderCommand::Type::ClearROIs);
 
         return PostRenderCommandAndWait(std::move(command));
     }
 
     HRESULT ImageView_Impl::SetSelectedROI(ROIId id)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetSelectedROI;
-        command.m_roiId = id;
+        RenderCommand command(RenderCommand::Type::SetSelectedROI);
+        command.ROI().m_id = id;
 
         return PostRenderCommandAndWait(std::move(command));
     }
 
     HRESULT ImageView_Impl::GetSelectedROI(ROIId& id)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::GetSelectedROI;
+        RenderCommand command(RenderCommand::Type::GetSelectedROI);
 
         return PostRenderCommandAndWait(std::move(command), &id);
     }
@@ -638,16 +628,14 @@ namespace D3D11ImageView
     // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView_Impl::FitImage() noexcept
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::FitImage;
+        RenderCommand command(RenderCommand::Type::FitImage);
 
         return PostRenderCommand(std::move(command));
     }
 
     HRESULT ImageView_Impl::ActualSize() noexcept
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::ActualSize;
+        RenderCommand command(RenderCommand::Type::ActualSize);
 
         return PostRenderCommand(std::move(command));
     }
@@ -669,10 +657,10 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::ZoomAt;
-        command.viewPoint = viewPoint;
-        command.factor = factor;
+        RenderCommand command(RenderCommand::Type::ZoomAt);
+        auto& motion = command.Motion();
+        motion.m_point = viewPoint;
+        motion.m_factor = factor;
 
         return PostRenderCommand(std::move(command));
     }
@@ -692,9 +680,8 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        RenderCommand command{};
-        command.type = RenderCommand::Type::PanBy;
-        command.viewDelta = viewDelta;
+        RenderCommand command(RenderCommand::Type::PanBy);
+        command.Motion().m_point = viewDelta;
 
         return PostRenderCommand(std::move(command));
     }
@@ -714,9 +701,8 @@ namespace D3D11ImageView
 
         if (m_viewState == ViewState::Running)
         {
-            RenderCommand command{};
-            command.type = RenderCommand::Type::SetZoomAnimationEnabled;
-            command.enabled = enabled;
+            RenderCommand command(RenderCommand::Type::SetZoomAnimationEnabled);
+            command.Control().m_enabled = enabled;
 
             const HRESULT result = PostRenderCommand(std::move(command));
             if (FAILED(result))
@@ -745,9 +731,8 @@ namespace D3D11ImageView
 
         if (m_viewState == ViewState::Running)
         {
-            RenderCommand command{};
-            command.type = RenderCommand::Type::SetPanInertiaEnabled;
-            command.enabled = enabled;
+            RenderCommand command(RenderCommand::Type::SetPanInertiaEnabled);
+            command.Control().m_enabled = enabled;
 
             const HRESULT result = PostRenderCommand(std::move(command));
             if (FAILED(result))
@@ -943,14 +928,14 @@ namespace D3D11ImageView
 
         try
         {
-            RenderCommand command{};
-            command.type = type;
-            command.width = width;
-            command.height = height;
-            command.stride = stride;
+            RenderCommand command(type);
+            auto& image = command.Image();
+            image.m_size = { width, height };
+            image.m_stride = stride;
+            image.m_format = format;
 
             const auto source = pixels.first(requiredBytes);
-            command.pixels.assign(source.begin(), source.end());
+            image.m_pixels.assign(source.begin(), source.end());
 
             return PostRenderCommand(std::move(command));
         }
@@ -966,9 +951,8 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::SetROIEditMode(ROIEditMode mode)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetROIEditMode;
-        command.m_mode = mode;
+        RenderCommand command(RenderCommand::Type::SetROIEditMode);
+        command.ROI().m_mode = mode;
         const HRESULT result = PostRenderCommandAndWait(std::move(command));
 
         if (SUCCEEDED(result))
@@ -982,10 +966,10 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::SetROIChangeCallback(ROIVisitor callback, void* userData)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::SetROIChangeCallback;
-        command.m_visitor = callback;
-        command.m_user = userData;
+        RenderCommand command(RenderCommand::Type::SetROIChangeCallback);
+        auto& roi = command.ROI();
+        roi.m_visitor = callback;
+        roi.m_userData = userData;
 
         return PostRenderCommandAndWait(std::move(command));
     }
@@ -996,12 +980,12 @@ namespace D3D11ImageView
         ROIVisitor callback,
         void* userData)
     {
-        RenderCommand command{};
-        command.type = RenderCommand::Type::QueryROI;
-        command.m_query = query;
-        command.m_roiId = id;
-        command.m_visitor = callback;
-        command.m_user = userData;
+        RenderCommand command(RenderCommand::Type::QueryROI);
+        auto& roi = command.ROI();
+        roi.m_query = query;
+        roi.m_id = id;
+        roi.m_visitor = callback;
+        roi.m_userData = userData;
 
         return PostRenderCommandAndWait(std::move(command));
     }

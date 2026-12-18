@@ -106,37 +106,38 @@ namespace D3D11ImageView
 
     void ImageView_Impl::CancelTextureFrame(RenderCommand& command) noexcept
     {
-        if (command.type != RenderCommand::Type::SubmitTextureFrame || command.onFrameReturned == nullptr)
+        if (command.GetType() != RenderCommand::Type::SubmitTextureFrame || command.Frame().m_callback == nullptr)
         {
             return;
         }
 
-        const FrameReturnInfo info = m_engine.DiscardTextureFrame(command.frame, FrameReturnReason::Canceled);
+        const FrameReturnInfo info = m_engine.DiscardTextureFrame(command.Frame().m_frame, FrameReturnReason::Canceled);
 
         CompleteTextureFrame(command, info);
     }
 
     void ImageView_Impl::CompleteTextureFrame(RenderCommand& command, const FrameReturnInfo& info) noexcept
     {
-        if (command.type != RenderCommand::Type::SubmitTextureFrame || command.onFrameReturned == nullptr)
+        if (command.GetType() != RenderCommand::Type::SubmitTextureFrame || command.Frame().m_callback == nullptr)
         {
             return;
         }
 
         // 명령의 완료 표시와 사용자 통지를 한 곳에서 처리한다.
-        const auto callback = command.onFrameReturned;
-        void* const userData = command.frameUserData;
-        command.onFrameReturned = nullptr;
-        command.frameUserData = nullptr;
+        auto& data = command.Frame();
+        const auto callback = data.m_callback;
+        void* const userData = data.m_userData;
+        data.m_callback = nullptr;
+        data.m_userData = nullptr;
 
-        if (info.m_frame.m_poolGeneration != command.frame.m_poolGeneration ||
-            info.m_frame.m_slotIndex != command.frame.m_slotIndex ||
-            info.m_frame.m_sequence != command.frame.m_sequence ||
+        if (info.m_frame.m_poolGeneration != data.m_frame.m_poolGeneration ||
+            info.m_frame.m_slotIndex != data.m_frame.m_slotIndex ||
+            info.m_frame.m_sequence != data.m_frame.m_sequence ||
             !ReleaseTextureFrameSlot(info))
         {
             // 불일치한 슬롯은 건드리지 않고 접수한 원래 식별자로 한 번만 반납한다.
             RecordRenderFailure(E_UNEXPECTED);
-            callback(userData, { command.frame, FrameReturnReason::Failed, m_asyncResult.load() });
+            callback(userData, { data.m_frame, FrameReturnReason::Failed, m_asyncResult.load() });
             return;
         }
 
@@ -174,29 +175,25 @@ namespace D3D11ImageView
         }
 
         // 연속된 호버는 다음 프레임에 사용할 마지막 위치만 남긴다.
-        if (command.type == RenderCommand::Type::EditROI && command.m_action == EditAction::Hover &&
+        if (command.GetType() == RenderCommand::Type::EditROI && command.Motion().m_action == EditAction::Hover &&
             !m_renderCommands.empty())
         {
             auto& last = m_renderCommands.back();
 
-            if (last.type == command.type && last.m_action == EditAction::Hover)
+            if (last.GetType() == command.GetType() && last.Motion().m_action == EditAction::Hover)
             {
-                last.viewPoint = command.viewPoint;
+                last.Motion().m_point = command.Motion().m_point;
 
                 return S_OK;
             }
         }
 
         // 잠금 안에서 아직 소비되지 않은 마지막 크기만 교체한다. 기존 깨우기 신호는 유효하다.
-        if (command.type == RenderCommand::Type::Resize &&
+        if (command.GetType() == RenderCommand::Type::Resize &&
             !m_renderCommands.empty() &&
-            m_renderCommands.back().type == RenderCommand::Type::Resize)
+            m_renderCommands.back().GetType() == RenderCommand::Type::Resize)
         {
-            // Resize Command 가 연속적으로 발생되는 경우
-            // 최신 width, height 값으로 1회 Resize 명령만 진행되도록 처리.
-            auto& pending = m_renderCommands.back();
-            pending.width = command.width;
-            pending.height = command.height;
+            m_renderCommands.back().Control() = command.Control();
 
             return S_OK;
         }
@@ -250,7 +247,7 @@ namespace D3D11ImageView
             return HRESULT_FROM_WIN32(GetLastError());
         }
 
-        command.completion = completion;
+        command.m_completion = completion;
 
         std::lock_guard<std::mutex> lock(m_commandMutex);
 
@@ -274,7 +271,7 @@ namespace D3D11ImageView
         }
 
         std::shared_ptr<RenderCommandCompletion> completion;
-        const auto type = command.type;
+        const auto type = command.GetType();
         const HRESULT result = SubmitSynchronousCommand(command, completion);
 
         if (FAILED(result))
@@ -319,7 +316,7 @@ namespace D3D11ImageView
         }
 
         std::shared_ptr<RenderCommandCompletion> completion;
-        const auto type = command.type;
+        const auto type = command.GetType();
         HRESULT result = SubmitSynchronousCommand(command, completion);
 
         if (FAILED(result))
@@ -437,7 +434,7 @@ namespace D3D11ImageView
 
     void ImageView_Impl::CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept
     {
-        auto completion = std::move(command.completion);
+        auto completion = std::move(command.m_completion);
 
         if (!completion)
         {
@@ -474,18 +471,21 @@ namespace D3D11ImageView
                     break;
                 }
 
-                switch (command.type)
+                switch (command.GetType())
                 {
                 case RenderCommand::Type::Resize:
-                    if (command.width == 0 || command.height == 0)
+                {
+                    const auto& size = command.Control();
+                    if (size.m_width == 0 || size.m_height == 0)
                     {
                         m_engine.StopAnimation();
                     }
                     else
                     {
-                        result = m_engine.Resize(command.width, command.height);
+                        result = m_engine.Resize(size.m_width, size.m_height);
                     }
                     break;
+                }
 
                 case RenderCommand::Type::FitImage:
                     m_engine.FitImage();
@@ -496,15 +496,15 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::ZoomAt:
-                    m_engine.ZoomAt(command.viewPoint, command.factor);
+                    m_engine.ZoomAt(command.Motion().m_point, command.Motion().m_factor);
                     break;
 
                 case RenderCommand::Type::PanBy:
-                    m_engine.PanBy(command.viewDelta);
+                    m_engine.PanBy(command.Motion().m_point);
                     break;
 
                 case RenderCommand::Type::StartPanInertia:
-                    m_engine.StartPanInertia(command.velocity);
+                    m_engine.StartPanInertia(command.Motion().m_point);
                     break;
 
                 case RenderCommand::Type::StopAnimation:
@@ -512,25 +512,22 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetZoomAnimationEnabled:
-                    m_engine.SetZoomAnimationEnabled(command.enabled);
+                    m_engine.SetZoomAnimationEnabled(command.Control().m_enabled);
                     break;
 
                 case RenderCommand::Type::SetPanInertiaEnabled:
-                    m_engine.SetPanInertiaEnabled(command.enabled);
+                    m_engine.SetPanInertiaEnabled(command.Control().m_enabled);
                     break;
 
                 case RenderCommand::Type::GetOriginalImage:
-                    command.completion->m_original = m_engine.OriginalImage();
-                    CompleteRenderCommand(command, command.completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
+                    command.m_completion->m_original = m_engine.OriginalImage();
+                    CompleteRenderCommand(command, command.m_completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
                     continue;
 
                 case RenderCommand::Type::SetImageBGRA8:
                 case RenderCommand::Type::SetImageGray8:
                 {
-                    const auto format = command.type == RenderCommand::Type::SetImageGray8
-                        ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
-                    result = m_engine.SetOwnedImage({
-                        { command.width, command.height }, command.stride, format, std::move(command.pixels) });
+                    result = m_engine.SetOwnedImage(std::move(command.Image()));
 
                     if (SUCCEEDED(result))
                     {
@@ -541,7 +538,7 @@ namespace D3D11ImageView
                 }
 
                 case RenderCommand::Type::SetImageTexture:
-                    result = m_engine.SetImageTexture(command.texture.Get());
+                    result = m_engine.SetImageTexture(command.Texture().m_texture.Get());
 
                     if (SUCCEEDED(result))
                     {
@@ -551,10 +548,12 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetImageSharedTexture:
+                {
+                    const auto& texture = command.Texture();
                     result = m_engine.SetImageSharedTexture(
-                        command.sharedHandle.get(),
-                        command.acquireKey,
-                        command.releaseKey);
+                        texture.m_sharedHandle.get(),
+                        texture.m_acquireKey,
+                        texture.m_releaseKey);
 
                     if (SUCCEEDED(result))
                     {
@@ -562,17 +561,19 @@ namespace D3D11ImageView
                     }
 
                     break;
+                }
 
                 case RenderCommand::Type::RegisterTexturePool:
                 {
-                    const HRESULT registrationResult = command.poolRegistration
-                        ? m_engine.RegisterTexturePool(command.poolRegistration->m_poolGeneration,
-                            command.poolRegistration->m_slots,
-                            command.poolRegistration->m_kind)
+                    auto& registration = command.Pool().m_registration;
+                    const HRESULT registrationResult = registration
+                        ? m_engine.RegisterTexturePool(registration->m_poolGeneration,
+                            registration->m_slots,
+                            registration->m_kind)
                         : E_INVALIDARG;
 
                     // 열린 리소스는 ImageLayer가 보관하므로 복제 핸들은 정리한다.
-                    command.poolRegistration.reset();
+                    registration.reset();
 
                     CompleteRenderCommand(command, registrationResult);
 
@@ -583,20 +584,19 @@ namespace D3D11ImageView
 
                 case RenderCommand::Type::SubmitTextureFrame:
                 {
+                    const auto& frame = command.Frame().m_frame;
                     // 연속된 동일 풀 프레임만 병합하며 다른 명령의 순서는 넘지 않는다.
                     const auto next = iterator + 1;
 
-                    // superseded 이 true 인 경우는 다음 Command 에 최신 프레임을 가지고 있으므로
-                    // 현재 프레임은 복사하지 않고 Discard 처리한다.
-                    const bool superseded = 
+                    const bool superseded =
                         next != commands.end() &&
-                        next->type == RenderCommand::Type::SubmitTextureFrame &&
-                        next->frame.m_poolGeneration == command.frame.m_poolGeneration;
+                        next->GetType() == RenderCommand::Type::SubmitTextureFrame &&
+                        next->Frame().m_frame.m_poolGeneration == frame.m_poolGeneration;
 
                     const FrameReturnInfo info =
                         superseded
-                        ? m_engine.DiscardTextureFrame(command.frame, FrameReturnReason::Dropped)
-                        : m_engine.CopyTextureFrame(command.frame);
+                        ? m_engine.DiscardTextureFrame(frame, FrameReturnReason::Dropped)
+                        : m_engine.CopyTextureFrame(frame);
 
                     result = info.m_result;
 
@@ -620,7 +620,7 @@ namespace D3D11ImageView
 
                 case RenderCommand::Type::UnregisterTexturePool:
                 {
-                    const HRESULT unregisterResult = m_engine.UnregisterTexturePool(command.poolGeneration);
+                    const HRESULT unregisterResult = m_engine.UnregisterTexturePool(command.Pool().m_generation);
                     if (unregisterResult == S_OK)
                     {
                         m_hasPendingVideoFrame = false;
@@ -639,7 +639,7 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::SetImageVisible:
-                    m_engine.SetImageVisible(command.enabled);
+                    m_engine.SetImageVisible(command.Control().m_enabled);
                     break;
 
                 case RenderCommand::Type::ToggleImageVisible:
@@ -647,28 +647,29 @@ namespace D3D11ImageView
                     break;
 
                 case RenderCommand::Type::AddLayer:
-                    result = m_engine.AddLayer(std::move(command.layer));
+                    result = m_engine.AddLayer(std::move(command.OwnedLayer()));
                     break;
 
                 case RenderCommand::Type::AddROI:
                 case RenderCommand::Type::UpdateROI:
                 {
+                    auto& item = command.ROI().m_item;
                     HRESULT roiResult = E_INVALIDARG;
 
-                    if (command.m_roiData)
+                    if (item)
                     {
-                        if (command.type == RenderCommand::Type::AddROI)
+                        if (command.GetType() == RenderCommand::Type::AddROI)
                         {
-                            roiResult = m_engine.AddROI(std::move(*command.m_roiData));
+                            roiResult = m_engine.AddROI(std::move(*item));
                         }
                         else
                         {
-                            roiResult = m_engine.UpdateROI(std::move(*command.m_roiData));
+                            roiResult = m_engine.UpdateROI(std::move(*item));
                         }
                     }
 
                     // 성공하면 이동 후 남은 객체를, 실패하면 입력 데이터를 정리한다.
-                    command.m_roiData.reset();
+                    item.reset();
 
                     CompleteRenderCommand(command, roiResult);
 
@@ -679,7 +680,7 @@ namespace D3D11ImageView
 
                 case RenderCommand::Type::RemoveROI:
                 {
-                    const HRESULT roiResult = m_engine.RemoveROI(command.m_roiId);
+                    const HRESULT roiResult = m_engine.RemoveROI(command.ROI().m_id);
 
                     CompleteRenderCommand(command, roiResult);
 
@@ -699,7 +700,7 @@ namespace D3D11ImageView
 
                 case RenderCommand::Type::SetSelectedROI:
                 {
-                    const HRESULT roiResult = m_engine.SetSelectedROI(command.m_roiId);
+                    const HRESULT roiResult = m_engine.SetSelectedROI(command.ROI().m_id);
 
                     CompleteRenderCommand(command, roiResult);
 
@@ -711,9 +712,9 @@ namespace D3D11ImageView
                 {
                     HRESULT roiResult = E_INVALIDARG;
 
-                    if (command.completion)
+                    if (command.m_completion)
                     {
-                        roiResult = m_engine.GetSelectedROI(command.completion->m_selectedROIId);
+                        roiResult = m_engine.GetSelectedROI(command.m_completion->m_selectedROIId);
                     }
 
                     CompleteRenderCommand(command, roiResult);
@@ -723,60 +724,69 @@ namespace D3D11ImageView
                 }
 
                 case RenderCommand::Type::QueryROI:
+                {
+                    const auto& query = command.ROI();
                     CompleteRenderCommand(
                         command,
                         m_engine.QueryROI(
-                            command.m_query,
-                            command.m_roiId,
-                            command.m_visitor,
-                            command.m_user));
+                            query.m_query,
+                            query.m_id,
+                            query.m_visitor,
+                            query.m_userData));
                     result = S_OK;
                     break;
+                }
 
                 case RenderCommand::Type::SetROIChangeCallback:
                     CompleteRenderCommand(
                         command,
-                        m_engine.SetROIChangeCallback(command.m_visitor, command.m_user));
+                        m_engine.SetROIChangeCallback(command.ROI().m_visitor, command.ROI().m_userData));
                     result = S_OK;
                     break;
 
                 case RenderCommand::Type::SetROIEditMode:
-                    CompleteRenderCommand(command, m_engine.SetROIEditMode(command.m_mode));
+                    CompleteRenderCommand(command, m_engine.SetROIEditMode(command.ROI().m_mode));
                     result = S_OK;
                     break;
 
                 case RenderCommand::Type::Inspector:
-                    m_engine.SetInspector(command.viewPoint);
+                    m_engine.SetInspector(command.Motion().m_point);
                     result = S_OK;
                     break;
 
                 case RenderCommand::Type::Crosshair:
-                    m_engine.SetCrosshair(command.viewPoint, command.m_color);
+                    m_engine.SetCrosshair(command.Overlay().m_point, command.Overlay().m_color);
                     result = S_OK;
                     break;
 
                 case RenderCommand::Type::MenuInput:
-                    if (command.m_menuAction == UI::MenuAction::Open)
+                {
+                    const auto& menu = command.Overlay();
+                    if (menu.m_action == UI::MenuAction::Open)
                     {
-                        m_engine.OpenContextMenu(command.viewPoint, command.m_menuLayout.get());
+                        m_engine.OpenContextMenu(menu.m_point, menu.m_layout.get());
                     }
                     else
                     {
-                        m_engine.MenuInput(command.m_menuAction, command.m_menuIndex);
+                        m_engine.MenuInput(menu.m_action, menu.m_index);
                     }
 
                     result = S_OK;
                     break;
+                }
 
                 case RenderCommand::Type::EditROI:
+                {
+                    const auto& motion = command.Motion();
                     result = m_engine.EditROI(
-                        command.m_action,
-                        command.viewPoint,
-                        command.m_dpiScale);
+                        motion.m_action,
+                        motion.m_point,
+                        motion.m_dpiScale);
                     break;
+                }
 
                 case RenderCommand::Type::SelectROIAt:
-                    result = m_engine.SelectROIAt(command.viewPoint, command.m_dpiScale);
+                    result = m_engine.SelectROIAt(command.Motion().m_point, command.Motion().m_dpiScale);
                     break;
 
                 default:
@@ -939,7 +949,7 @@ namespace D3D11ImageView
         }
 
         // 기존 상태를 유지한 채 실패할 수 있는 경로만 허용한다.
-        switch (command.type)
+        switch (command.GetType())
         {
         case RenderCommand::Type::SetImageBGRA8:
         case RenderCommand::Type::SetImageGray8:
@@ -989,7 +999,7 @@ namespace D3D11ImageView
         }
 
         // 풀 프레임은 전용 반환 콜백으로 원래 HRESULT를 전달한다.
-        if (!command.completion && command.type != RenderCommand::Type::SubmitTextureFrame)
+        if (!command.m_completion && command.GetType() != RenderCommand::Type::SubmitTextureFrame)
         {
             m_lastCommandError.store(result);
         }

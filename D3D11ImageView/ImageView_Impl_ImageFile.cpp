@@ -115,8 +115,7 @@ namespace D3D11ImageView
 
         if (operation == ImageFileOperation::Save)
         {
-            RenderCommand command{};
-            command.type = RenderCommand::Type::GetOriginalImage;
+            RenderCommand command(RenderCommand::Type::GetOriginalImage);
             const HRESULT result = PostRenderCommandAndWait(std::move(command), nullptr, &original);
 
             if (FAILED(result))
@@ -218,17 +217,21 @@ namespace D3D11ImageView
 
         if (SUCCEEDED(result) && operation == ImageFileOperation::Open)
         {
-            auto& decoded = m_file.m_decoded;
-            RenderCommand command{};
-            command.type = 
-                decoded.m_format == DXGI_FORMAT_R8_UNORM
-                ? RenderCommand::Type::SetImageGray8 
-                : RenderCommand::Type::SetImageBGRA8;
-            command.width = decoded.m_size.m_width;
-            command.height = decoded.m_size.m_height;
-            command.stride = decoded.m_stride;
-            command.pixels = std::move(decoded.m_pixels);
-            result = PostRenderCommandAndWait(std::move(command));
+            try
+            {
+                RenderCommand command(m_file.m_decoded.m_format == DXGI_FORMAT_R8_UNORM
+                    ? RenderCommand::Type::SetImageGray8 : RenderCommand::Type::SetImageBGRA8);
+                command.Image() = std::move(m_file.m_decoded);
+                result = PostRenderCommandAndWait(std::move(command));
+            }
+            catch (const std::bad_alloc&)
+            {
+                result = E_OUTOFMEMORY;
+            }
+            catch (...)
+            {
+                result = E_FAIL;
+            }
 
             // 렌더 명령 대기 중 창이 파괴되면 StopFile이 이미 상태를 정리했다.
             if (m_viewState != ViewState::Running)

@@ -23,6 +23,7 @@
 #include <stop_token> // for std::stop_token
 #include <thread>     // for std::jthread
 #include <mutex>  // for std::mutex
+#include <variant> // for std::variant, std::monostate, std::get
 #include <vector> // for std::vector
 
 namespace D3D11ImageView
@@ -209,67 +210,152 @@ namespace D3D11ImageView
                 MenuInput
             };
 
-            Type type = Type::Resize;
+            struct ControlData
+            {
+                UINT m_width = 0;
+                UINT m_height = 0;
+                bool m_enabled = false;
+            };
 
-            UINT width = 0;
-            UINT height = 0;
-            UINT stride = 0;
+            struct MotionData
+            {
+                // 명령에 따라 위치, 이동량 또는 관성 속도를 전달한다.
+                Point2D m_point{};
+                double m_factor = 1.0;
+                double m_dpiScale = 1.0;
+                EditAction m_action = EditAction::Cancel;
+            };
 
-            Point2D viewPoint{};
-            Point2D viewDelta{};
-            Point2D velocity{};
-            double factor = 1.0;
-            double m_dpiScale = 1.0;
-            bool enabled = false;
+            struct TextureData
+            {
+                Microsoft::WRL::ComPtr<ID3D11Texture2D> m_texture;
+                UniqueHandle m_sharedHandle;
+                UINT64 m_acquireKey = 0;
+                UINT64 m_releaseKey = 0;
+            };
 
+            struct PoolData
+            {
+                std::unique_ptr<TexturePoolRegistration> m_registration;
+                std::uint64_t m_generation = 0;
+            };
 
-            // 호출자의 원본 메모리와 독립적으로 이미지 데이터를 보관한다.
-            std::vector<std::uint8_t> pixels;
+            struct FrameData
+            {
+                SharedFrameId m_frame{};
+                FrameReturnedCallback m_callback = nullptr;
+                void* m_userData = nullptr;
+            };
 
-            // 비동기 명령이 원본 텍스처의 COM 참조를 유지한다. 픽셀 복사는 아니다.
-            Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+            struct ROIData
+            {
+                std::unique_ptr<ROIInfo> m_item;
+                ROIId m_id = InvalidROIId;
+                ROIVisitor m_visitor = nullptr;
+                void* m_userData = nullptr;
+                ROIQuery m_query = ROIQuery::Single;
+                ROIEditMode m_mode = ROIEditMode::Select;
+            };
 
-            // 호출자의 NT 핸들을 복제한 뒤 명령이 소유한다.
-            UniqueHandle sharedHandle;
+            struct OverlayData
+            {
+                Point2D m_point{};
+                D2D1_COLOR_F m_color{};
+                std::unique_ptr<UI::MenuLayout> m_layout;
+                UI::MenuAction m_action = UI::MenuAction::Close;
+                int m_index = -1;
+            };
 
-            // 공유 텍스처에 접근할 차례와 다음 사용자에게 넘길 차례다.
-            UINT64 acquireKey = 0;
-            UINT64 releaseKey = 0;
+            // 명령 종류와 활성 데이터를 한 곳에서 결정한다. 인자가 없으면 monostate를 유지한다.
+            explicit RenderCommand(Type type) : m_type(type)
+            {
+                switch (type)
+                {
+                case Type::Resize:
+                case Type::SetZoomAnimationEnabled:
+                case Type::SetPanInertiaEnabled:
+                case Type::SetImageVisible:
+                    m_data.emplace<ControlData>();
+                    break;
 
-            // 등록 명령만 사용한다. 이동하거나 취소할 때 소유권도 함께 처리된다.
-            std::unique_ptr<TexturePoolRegistration> poolRegistration;
+                case Type::ZoomAt:
+                case Type::PanBy:
+                case Type::StartPanInertia:
+                case Type::SelectROIAt:
+                case Type::EditROI:
+                case Type::Inspector:
+                    m_data.emplace<MotionData>();
+                    break;
 
-            // 해제할 풀의 세대 번호다.
-            std::uint64_t poolGeneration = 0;
+                case Type::SetImageBGRA8:
+                case Type::SetImageGray8:
+                    m_data.emplace<ImageData>();
+                    break;
 
-            // 제출할 풀 세대, 슬롯 번호, 프레임 순번을 함께 보관한다.
-            SharedFrameId frame{};
+                case Type::SetImageTexture:
+                case Type::SetImageSharedTexture:
+                    m_data.emplace<TextureData>();
+                    break;
 
-            // 프레임을 접수한 풀의 반환 콜백 정보다.
-            FrameReturnedCallback onFrameReturned = nullptr;
-            void* frameUserData = nullptr;
+                case Type::RegisterTexturePool:
+                case Type::UnregisterTexturePool:
+                    m_data.emplace<PoolData>();
+                    break;
 
-            // 완료를 기다리는 명령만 사용한다.
-            std::shared_ptr<RenderCommandCompletion> completion;
+                case Type::SubmitTextureFrame:
+                    m_data.emplace<FrameData>();
+                    break;
 
-            // 처리 전까지 명령이 레이어를 소유한다.
-            std::unique_ptr<Layer> layer;
+                case Type::AddLayer:
+                    m_data.emplace<std::unique_ptr<Layer>>();
+                    break;
 
-            // 추가·교체 명령만 사용하며, 외부 꼭짓점 배열과 독립적이다.
-            std::unique_ptr<ROIInfo> m_roiData;
+                case Type::AddROI:
+                case Type::UpdateROI:
+                case Type::RemoveROI:
+                case Type::SetSelectedROI:
+                case Type::QueryROI:
+                case Type::SetROIEditMode:
+                case Type::SetROIChangeCallback:
+                    m_data.emplace<ROIData>();
+                    break;
 
-            D2D1_COLOR_F m_color{};
-            UI::MenuAction m_menuAction = UI::MenuAction::Close;
-            std::unique_ptr<UI::MenuLayout> m_menuLayout;
-            int m_menuIndex = -1;
+                case Type::Crosshair:
+                case Type::MenuInput:
+                    m_data.emplace<OverlayData>();
+                    break;
 
-            // ROI 입력과 조회 정보
-            EditAction m_action = EditAction::Cancel;
-            ROIQuery m_query = ROIQuery::Single;
-            ROIEditMode m_mode = ROIEditMode::Select;
-            ROIVisitor m_visitor = nullptr;
-            void* m_user = nullptr;
-            ROIId m_roiId = InvalidROIId;
+                case Type::FitImage:
+                case Type::ActualSize:
+                case Type::StopAnimation:
+                case Type::GetOriginalImage:
+                case Type::ClearImage:
+                case Type::ToggleImageVisible:
+                case Type::ClearROIs:
+                case Type::GetSelectedROI:
+                    break;
+                }
+            }
+
+            [[nodiscard]] Type GetType() const noexcept { return m_type; }
+
+            ControlData& Control() { return std::get<ControlData>(m_data); }
+            MotionData& Motion() { return std::get<MotionData>(m_data); }
+            ImageData& Image() { return std::get<ImageData>(m_data); }
+            TextureData& Texture() { return std::get<TextureData>(m_data); }
+            PoolData& Pool() { return std::get<PoolData>(m_data); }
+            FrameData& Frame() { return std::get<FrameData>(m_data); }
+            std::unique_ptr<Layer>& OwnedLayer() { return std::get<std::unique_ptr<Layer>>(m_data); }
+            ROIData& ROI() { return std::get<ROIData>(m_data); }
+            OverlayData& Overlay() { return std::get<OverlayData>(m_data); }
+
+            // 동기 완료 정보는 명령의 입력 데이터와 별개로 유지한다.
+            std::shared_ptr<RenderCommandCompletion> m_completion;
+
+        private:
+            Type m_type;
+            std::variant<std::monostate, ControlData, MotionData, ImageData, TextureData,
+                PoolData, FrameData, std::unique_ptr<Layer>, ROIData, OverlayData> m_data;
         };
 
     private:
