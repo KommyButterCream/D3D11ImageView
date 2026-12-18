@@ -49,6 +49,11 @@ namespace D3D11ImageView
         return m_impl->GetLastResult();
     }
 
+    HRESULT ImageView::ConsumeLastCommandError() noexcept
+    {
+        return m_impl->ConsumeLastCommandError();
+    }
+
     std::uint64_t ImageView::GetPresentedFrameCount() const noexcept
     {
         return m_impl->GetPresentedFrameCount();

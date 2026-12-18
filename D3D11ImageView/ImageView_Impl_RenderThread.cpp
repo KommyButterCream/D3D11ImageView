@@ -470,25 +470,40 @@ namespace D3D11ImageView
                 case RenderCommand::Type::SetImageBGRA8:
                 case RenderCommand::Type::SetImageGray8:
                 {
-                    m_hasPendingVideoFrame = false;
                     const auto format = command.type == RenderCommand::Type::SetImageGray8
                         ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
                     result = m_engine.SetOwnedImage({
                         { command.width, command.height }, command.stride, format, std::move(command.pixels) });
+
+                    if (SUCCEEDED(result))
+                    {
+                        m_hasPendingVideoFrame = false;
+                    }
+
                     break;
                 }
 
                 case RenderCommand::Type::SetImageTexture:
-                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageTexture(command.texture.Get());
+
+                    if (SUCCEEDED(result))
+                    {
+                        m_hasPendingVideoFrame = false;
+                    }
+
                     break;
 
                 case RenderCommand::Type::SetImageSharedTexture:
-                    m_hasPendingVideoFrame = false;
                     result = m_engine.SetImageSharedTexture(
                         command.sharedHandle.get(),
                         command.acquireKey,
                         command.releaseKey);
+
+                    if (SUCCEEDED(result))
+                    {
+                        m_hasPendingVideoFrame = false;
+                    }
+
                     break;
 
                 case RenderCommand::Type::RegisterTexturePool:
@@ -714,6 +729,17 @@ namespace D3D11ImageView
 
                 if (FAILED(result))
                 {
+                    if (TryHandleCommandError(command, result))
+                    {
+                        // 복구가 가능한 오류라면
+                        // 호출자에게 실제 실패를 전달하고 다음 명령에는 오류를 넘기지 않는다.
+                        CompleteRenderCommand(command, result);
+                        result = S_OK;
+
+                        continue;
+                    }
+
+                    // 복구 불가능한 오류라면
                     // UI가 실패 결과를 받기 전에 후속 명령 접수를 차단한다.
                     RecordRenderFailure(result);
                 }
@@ -784,6 +810,7 @@ namespace D3D11ImageView
         HRESULT initializationResult = E_PENDING;
         HRESULT result = S_OK;
         m_asyncResult.store(S_OK);
+        m_lastCommandError.store(S_OK);
 
         try
         {
@@ -835,6 +862,67 @@ namespace D3D11ImageView
         m_lifecycleBusy = false;
 
         return result;
+    }
+
+    bool ImageView_Impl::TryHandleCommandError(const RenderCommand& command, HRESULT result) noexcept
+    {
+        // RenderCommand 명령의 오류를 복구할 수 있는지 판단
+        if (SUCCEEDED(result))
+        {
+            return false;
+        }
+
+        // 기존 상태를 유지한 채 실패할 수 있는 경로만 허용한다.
+        switch (command.type)
+        {
+        case RenderCommand::Type::SetImageBGRA8:
+        case RenderCommand::Type::SetImageGray8:
+            if (result != E_INVALIDARG && result != E_OUTOFMEMORY)
+            {
+                return false;
+            }
+
+            break;
+
+        case RenderCommand::Type::SetImageTexture:
+            if (result != E_INVALIDARG)
+            {
+                return false;
+            }
+
+            break;
+
+        case RenderCommand::Type::AddLayer:
+            // 초기화 실패 시 Engine이 새 레이어만 정리한다.
+            break;
+
+        default:
+            return false;
+        }
+
+        switch (result)
+        {
+        case DXGI_ERROR_DEVICE_REMOVED:
+        case DXGI_ERROR_DEVICE_RESET:
+        case DXGI_ERROR_DEVICE_HUNG:
+        case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
+            return false;
+
+        default:
+            break;
+        }
+
+        if (FAILED(m_engine.GetDeviceRemovedReason()))
+        {
+            return false;
+        }
+
+        if (!command.completion)
+        {
+            m_lastCommandError.store(result);
+        }
+
+        return true;
     }
 
     void ImageView_Impl::RecordRenderFailure(HRESULT result) noexcept

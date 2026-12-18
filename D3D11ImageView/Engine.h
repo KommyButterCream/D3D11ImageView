@@ -94,6 +94,7 @@ namespace D3D11ImageView
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
         HRESULT SetOwnedImage(ImageData image);
+        [[nodiscard]] HRESULT GetDeviceRemovedReason() const noexcept;
         SharedImage OriginalImage() const noexcept;
 
         HRESULT SetImageBGRA8(

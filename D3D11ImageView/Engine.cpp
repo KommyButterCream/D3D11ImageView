@@ -1118,6 +1118,11 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    HRESULT Engine::GetDeviceRemovedReason() const noexcept
+    {
+        return m_device ? m_device->GetDeviceRemovedReason() : E_UNEXPECTED;
+    }
+
     SharedImage Engine::OriginalImage() const noexcept
     {
         return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;

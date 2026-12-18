@@ -23,6 +23,11 @@ namespace D3D11ImageView
         return FAILED(asyncResult) ? asyncResult : m_lastResult;
     }
 
+    HRESULT ImageView_Impl::ConsumeLastCommandError() noexcept
+    {
+        return m_lastCommandError.exchange(S_OK);
+    }
+
     std::uint64_t ImageView_Impl::GetPresentedFrameCount() const noexcept
     {
         return m_presentedFrameCount.load(std::memory_order_relaxed);

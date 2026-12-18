@@ -46,6 +46,9 @@ namespace D3D11ImageView
         HRESULT SetBounds(const RECT& bounds) noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        // 복구 가능한 비동기 명령의 마지막 실패만 반환하고 S_OK로 초기화한다.
+        // 명령 완료를 기다리지 않으며 동기 명령의 오류는 호출자에게 직접 전달한다.
+        [[nodiscard]] HRESULT ConsumeLastCommandError() noexcept;
         [[nodiscard]] std::uint64_t GetPresentedFrameCount() const noexcept;
         HRESULT SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept;
 
@@ -464,9 +467,11 @@ namespace D3D11ImageView
         RenderErrorCallback m_renderErrorCallback = nullptr;
         void* m_renderErrorUserData = nullptr;
 
+        bool TryHandleCommandError(const RenderCommand& command, HRESULT result) noexcept;
         void RecordRenderFailure(HRESULT result) noexcept;
         std::atomic<bool> m_renderActive{ false };
         std::atomic<HRESULT> m_asyncResult{ S_OK };
+        std::atomic<HRESULT> m_lastCommandError{ S_OK };
         // 대기 상태는 렌더 스레드 전용이며 누적 횟수만 외부에서 조회한다.
         bool m_hasPendingVideoFrame = false;
         std::atomic<std::uint64_t> m_presentedFrameCount{ 0 };

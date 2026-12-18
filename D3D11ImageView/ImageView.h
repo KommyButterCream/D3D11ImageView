@@ -61,6 +61,9 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HWND GetWindow() const noexcept;
         // UI 스레드에서 조회한다. 렌더 오류 후에는 Destroy/Create로 재생성한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT GetLastResult() const noexcept;
+        // 복구 가능한 비동기 명령의 마지막 실패만 반환하고 S_OK로 초기화한다.
+        // 명령 완료를 기다리지 않으며 동기 명령의 오류는 호출자에게 직접 전달한다.
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ConsumeLastCommandError() noexcept;
         // 객체 수명 동안 새 공유 풀 영상으로 Present에 성공한 횟수다. 같은 영상의 재출력은 제외한다.
         [[nodiscard]] D3D11IMAGEVIEW_API std::uint64_t GetPresentedFrameCount() const noexcept;
 
@@ -72,6 +75,7 @@ namespace D3D11ImageView
         // --- 단일 이미지 입력 --- //
         // 같은 장치에서 생성한, 내용을 변경하지 않는 텍스처를 접수한다.
         // 반환 전에 COM 참조를 확보한다. S_OK는 GPU 복사 완료가 아닌 명령 접수다.
+        // 장치·형식 불일치는 ConsumeLastCommandError로 확인한다.
         D3D11IMAGEVIEW_API HRESULT SetImageTexture(ID3D11Texture2D* texture);
 
         // NT 공유 핸들을 접수하며, 반환 전에 DLL 소유 핸들을 복제한다.
@@ -79,7 +83,8 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
         // 이미지 데이터는 반환 전에 복사한다. S_OK는 실행 완료가 아닌 명령 접수다.
-        // GPU 작업 실패는 GetLastResult로 확인하며, 종료 시 미실행 명령은 취소된다.
+        // 복구 가능한 명령 실패는 ConsumeLastCommandError, 렌더 중단은 GetLastResult로 확인한다.
+        // 종료 시 미실행 명령은 취소된다.
         D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
@@ -123,6 +128,7 @@ namespace D3D11ImageView
 
         // --- 레이어 · 표시 --- //
         // 접수된 레이어의 콜백·파괴는 렌더 스레드에서 수행한다. 접수 거부 시에는 호출 스레드에서 파괴될 수 있다.
+        // 장치 손실을 제외한 초기화 실패는 해당 레이어만 거절하고 ConsumeLastCommandError에 기록한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT AddLayer(std::unique_ptr<Layer> layer);
         D3D11IMAGEVIEW_API HRESULT SetImageVisible(bool visible) noexcept;
 
