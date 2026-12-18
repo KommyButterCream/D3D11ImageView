@@ -48,6 +48,11 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT GetPoolSyncError() const noexcept { return m_poolSyncError; }
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
+        void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+        {
+            m_tileCache.SetCpuLodBudgetBytes(bytes);
+        }
+
         HRESULT SetOwnedImage(ImageData image);
         SharedImage OriginalImage() const noexcept;
 

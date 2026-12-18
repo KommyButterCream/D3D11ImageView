@@ -5,6 +5,7 @@
 #include <cstddef> // for std::size_t
 #include <new>     // for std::bad_alloc
 #include <memory>  // for std::unique_ptr, std::make_unique
+#include <optional> // for std::optional
 #include <span>    // for std::span
 #include <utility> // for std::move
 #include <cmath> // for std::isfinite
@@ -114,6 +115,36 @@ namespace D3D11ImageView
         external.m_releaseKey = releaseKey;
 
         return PostRenderCommand(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+    {
+        const HRESULT threadResult = CheckThread();
+        if (FAILED(threadResult))
+        {
+            return threadResult;
+        }
+
+        if (m_lifecycleBusy || m_viewState == ViewState::Closing)
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (m_viewState == ViewState::Running)
+        {
+            RenderCommand command(RenderCommand::Type::SetCpuLodBudget);
+            command.Control().m_cpuLodBudget = bytes;
+
+            const HRESULT result = PostRenderCommand(std::move(command));
+            if (FAILED(result))
+            {
+                return result;
+            }
+        }
+
+        m_cpuLodBudget = bytes;
+
+        return S_OK;
     }
 
     HRESULT ImageView_Impl::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)

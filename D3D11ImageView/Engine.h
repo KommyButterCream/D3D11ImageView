@@ -16,6 +16,7 @@
 #include <memory> // for std::unique_ptr
 #include <vector> // for std::vector
 #include <cstdint> // for std::uint8_t, std::uint64_t
+#include <optional> // for std::optional
 #include <span>    // for std::span
 
 namespace D3D11ImageView
@@ -91,6 +92,7 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT GetPoolSyncError() const noexcept;
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
+        void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
         HRESULT SetOwnedImage(ImageData image);
         [[nodiscard]] HRESULT GetDeviceRemovedReason() const noexcept;
         SharedImage OriginalImage() const noexcept;

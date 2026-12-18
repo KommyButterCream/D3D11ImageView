@@ -644,6 +644,10 @@ namespace D3D11ImageView
                     m_engine.SetPanInertiaEnabled(command.Control().m_enabled);
                     break;
 
+                case RenderCommand::Type::SetCpuLodBudget:
+                    m_engine.SetCpuLodBudgetBytes(command.Control().m_cpuLodBudget);
+                    break;
+
                 case RenderCommand::Type::GetOriginalImage:
                     command.m_completion->m_original = m_engine.OriginalImage();
                     CompleteRenderCommand(command, command.m_completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
@@ -1221,6 +1225,7 @@ namespace D3D11ImageView
 
             if (SUCCEEDED(result))
             {
+                m_engine.SetCpuLodBudgetBytes(m_cpuLodBudget);
                 result = m_engine.SetLodWakeEvent(m_renderWakeEvent);
             }
         }

@@ -2,6 +2,7 @@
 
 #include <Windows.h> // for SetEvent, GetLastError, HRESULT_FROM_WIN32
 
+#include <cstdint> // for std::uint32_t
 #include <mutex>      // for std::lock_guard, std::unique_lock, std::mutex
 #include <new>        // for std::bad_alloc
 #include <stop_token> // for std::stop_token, std::stop_source, std::stop_callback, std::nostopstate
@@ -184,6 +185,38 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    void TileCache::ReleaseCpuImage(std::uint32_t level, SharedLodImage image) noexcept
+    {
+        // 작은 버퍼와 다른 소유자가 있는 이미지는 이 참조만 바로 놓는다.
+        constexpr auto AsyncReleaseThreshold = 32ull * 1024 * 1024;
+
+        if (!image || image->m_pixels.capacity() < AsyncReleaseThreshold ||
+            image.use_count() != 1 || level >= m_pendingReleases.size())
+        {
+            return;
+        }
+
+        if (FAILED(StartLodWorker()) || FAILED(m_workerError.load()))
+        {
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_workerMutex);
+
+            // 같은 단계의 대기 슬롯이 차 있으면 잠금 해제 후 호출 스레드에서 정리한다.
+            if (m_pendingReleases[level])
+            {
+                return;
+            }
+
+            m_pendingReleases[level] = std::move(image);
+            m_hasPendingReleases = true;
+        }
+
+        m_workerCondition.notify_one();
+    }
+
     HRESULT TileCache::StartLodWorker() noexcept
     {
         if (m_lodWorker.joinable())
@@ -224,6 +257,10 @@ namespace D3D11ImageView
 
         StopLodRowWorkers();
 
+        // 종료 시 작업 스레드가 가져가지 못한 버퍼까지 회수한다.
+        m_pendingReleases = {};
+        m_hasPendingReleases = false;
+
         std::lock_guard<std::mutex> lock(m_workerMutex);
 
         m_pendingLodRequest.reset();
@@ -235,6 +272,7 @@ namespace D3D11ImageView
 
     void TileCache::CancelLodWork() noexcept
     {
+        std::vector<LodBuildResult> canceled;
         std::stop_source activeStopSource{ std::nostopstate };
 
         {
@@ -242,11 +280,16 @@ namespace D3D11ImageView
 
             activeStopSource = m_activeLodStopSource;
             m_pendingLodRequest.reset();
-            m_completedLods.clear();
+            canceled.swap(m_completedLods);
         }
 
         // 취소 요청으로 콜백이 실행될 수 있으므로 잠금 밖에서 호출한다.
         activeStopSource.request_stop();
+
+        for (auto& result : canceled)
+        {
+            ReleaseCpuImage(result.m_level, std::move(result.m_image));
+        }
     }
 
     void TileCache::CancelUnneededLodWork(std::uint32_t targetLevel) noexcept
@@ -406,18 +449,30 @@ namespace D3D11ImageView
 
         std::unique_lock<std::mutex> lock(m_workerMutex);
 
-        const bool hasRequest = m_workerCondition.wait(
-            lock,
-            stopToken,
-            [this]
+        for (;;)
+        {
+            m_workerCondition.wait(lock, stopToken, [this]
             {
-                return m_pendingLodRequest.has_value();
+                return m_hasPendingReleases || m_pendingLodRequest.has_value();
             });
 
-        // 대기 요청과 종료 요청이 함께 있으면 종료를 우선한다.
-        if (!hasRequest || stopToken.stop_requested())
-        {
-            return false;
+            if (stopToken.stop_requested())
+            {
+                return false;
+            }
+
+            if (!m_hasPendingReleases)
+            {
+                break;
+            }
+
+            // 다음 축소본을 할당하기 전에 이전 버퍼를 해제한다. 해제 중에도 요청 접수가 가능하다.
+            decltype(m_pendingReleases) releases{};
+            releases.swap(m_pendingReleases);
+            m_hasPendingReleases = false;
+            lock.unlock();
+            releases = {};
+            lock.lock();
         }
 
         m_activeLodStopSource = std::stop_source{};

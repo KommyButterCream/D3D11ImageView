@@ -21,6 +21,7 @@
 #include <atomic>  // for std::atomic
 #include <cstdint> // for std::uint8_t, std::uint64_t
 #include <memory>  // for std::unique_ptr, std::shared_ptr
+#include <optional> // for std::optional
 #include <span>    // for std::span
 #include <stop_token> // for std::stop_token
 #include <thread>     // for std::jthread
@@ -58,6 +59,7 @@ namespace D3D11ImageView
         // --- 단일 이미지 입력 --- //
         HRESULT SetImageTexture(ID3D11Texture2D* texture);
         HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
+        HRESULT SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
         HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
         HRESULT ClearImage() noexcept;
@@ -184,6 +186,7 @@ namespace D3D11ImageView
                 StopAnimation,
                 SetZoomAnimationEnabled,
                 SetPanInertiaEnabled,
+                SetCpuLodBudget,
                 GetOriginalImage,
                 SetImageBGRA8,
                 SetImageGray8,
@@ -214,6 +217,7 @@ namespace D3D11ImageView
 
             struct ControlData
             {
+                std::optional<std::uint64_t> m_cpuLodBudget;
                 UINT m_width = 0;
                 UINT m_height = 0;
                 bool m_enabled = false;
@@ -276,6 +280,7 @@ namespace D3D11ImageView
                 case Type::Resize:
                 case Type::SetZoomAnimationEnabled:
                 case Type::SetPanInertiaEnabled:
+                case Type::SetCpuLodBudget:
                 case Type::SetImageVisible:
                     m_data.emplace<ControlData>();
                     break;
@@ -550,6 +555,7 @@ namespace D3D11ImageView
         POINT m_lastMousePosition{};
         PanVelocity m_panVelocity;
         // 창 재생성 시에도 유지할 설정이다.
+        std::optional<std::uint64_t> m_cpuLodBudget;
         bool m_zoomAnimationEnabled = true;
         bool m_panInertiaEnabled = true;
 

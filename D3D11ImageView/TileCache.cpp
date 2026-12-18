@@ -6,6 +6,7 @@
 #include <utility>   // for std::move
 #include <vector>    // for std::vector
 #include <cmath>     // for std::isfinite, std::floor, std::ceil
+#include <optional> // for std::optional
 #include <new>       // for std::bad_alloc
 #include <span>      // for std::span
 #include <memory> // for std::make_shared
@@ -82,13 +83,12 @@ namespace D3D11ImageView
         m_gpuTileBytes = 0;
         m_currentFrame = 0;
         m_tileDevice.Reset();
-        m_lodImages.clear();
-        m_lodLastUsed.clear();
         m_originalImage = std::move(originalImage);
 
         m_imageWidth = width;
         m_imageHeight = height;
         m_imageFormat = format;
+        m_cpuLodBudgetBytes = CalculateCpuLodBudget();
 
         return S_OK;
     }
@@ -101,15 +101,11 @@ namespace D3D11ImageView
         m_gpuTileBytes = 0;
         m_currentFrame = 0;
         m_tileDevice.Reset();
-        m_lodImages.clear();
-        m_lodLastUsed.clear();
-
-        // 다른 사용자가 원본을 보유하고 있으면 실제 해제는 마지막 참조가 놓일 때 이루어진다.
-        m_originalImage.reset();
 
         m_imageWidth = 0;
         m_imageHeight = 0;
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
+        m_cpuLodBudgetBytes = m_fixedCpuLodBudget.value_or(MinAutoBudget);
     }
 
     void TileCache::BeginImageChange() noexcept
@@ -123,6 +119,15 @@ namespace D3D11ImageView
         }
 
         CancelLodWork();
+
+        ReleaseCpuImage(0, std::move(m_originalImage));
+        for (std::uint32_t i = 0; i < m_lodImages.size(); ++i)
+        {
+            ReleaseCpuImage(i + 1, std::move(m_lodImages[i]));
+        }
+
+        m_lodImages.clear();
+        m_lodLastUsed.clear();
     }
 
     bool TileCache::TryCreateLodBuildRequest(std::uint32_t targetLevel, LodBuildRequest& request) const noexcept
@@ -458,6 +463,39 @@ namespace D3D11ImageView
         return bytes;
     }
 
+    void TileCache::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+    {
+        m_fixedCpuLodBudget = bytes;
+        m_cpuLodBudgetBytes = CalculateCpuLodBudget();
+    }
+
+    std::uint64_t TileCache::CalculateCpuLodBudget() const noexcept
+    {
+        if (m_fixedCpuLodBudget)
+        {
+            return *m_fixedCpuLodBudget;
+        }
+
+        // 원본과 행 여백을 제외한 축소본만 집계한다. 홀수 크기도 실제 생성 규칙을 따른다.
+        const auto bytesPerPixel = m_imageFormat == DXGI_FORMAT_R8_UNORM ? 1u : 4u;
+        std::uint64_t total = 0;
+        LodSize size{};
+
+        for (std::uint32_t level = 1; TryGetLodSize(level, size); ++level)
+        {
+            const auto pixels = static_cast<std::uint64_t>(size.m_width) * size.m_height;
+
+            if (pixels > (MaxAutoBudget - total) / bytesPerPixel)
+            {
+                return MaxAutoBudget;
+            }
+
+            total += pixels * bytesPerPixel;
+        }
+
+        return (std::max)(MinAutoBudget, total);
+    }
+
     void TileCache::TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel,
         std::uint32_t fallbackLevel) noexcept
     {
@@ -498,7 +536,7 @@ namespace D3D11ImageView
                 break;
             }
             bytes -= m_lodImages[oldest]->m_pixels.capacity();
-            m_lodImages[oldest].reset();
+            ReleaseCpuImage(static_cast<std::uint32_t>(oldest + 1), std::move(m_lodImages[oldest]));
             m_lodLastUsed[oldest] = 0;
         }
     }

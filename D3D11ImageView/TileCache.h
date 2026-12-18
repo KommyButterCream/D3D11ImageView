@@ -5,6 +5,7 @@
 #include <d3d11.h> // for HRESULT, DXGI_FORMAT, DXGI_FORMAT_UNKNOWN, ID3D11Device, ID3D11ShaderResourceView
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
+#include <array> // for std::array
 #include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <vector>  // for std::vector
 #include <span> // for std::span
@@ -147,7 +148,8 @@ namespace D3D11ImageView
         bool TryReadPixel(UINT x, UINT y, PixelSample& pixel) const noexcept;
 
         [[nodiscard]] std::uint64_t GetOriginalImageBytes() const noexcept;
-        void SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept { m_cpuLodBudgetBytes = bytes; }
+        // 값이 없으면 이미지 크기로 계산한다. 고정값 0도 유효하다.
+        void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
         [[nodiscard]] std::uint64_t GetCpuLodBudgetBytes() const noexcept { return m_cpuLodBudgetBytes; }
         void TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel, std::uint32_t fallbackLevel = 0) noexcept;
 
@@ -297,6 +299,9 @@ namespace D3D11ImageView
 		// 슬롯 위치가 타일 번호를 나타낸다.
 		using TileSlots = std::vector<TileEntry>;
 
+        [[nodiscard]] std::uint64_t CalculateCpuLodBudget() const noexcept;
+        void ReleaseCpuImage(std::uint32_t level, SharedLodImage image) noexcept;
+
 		// 이미지 변경에 앞서 이전 결과를 무효화하고 LOD 작업을 취소한다.
 		void BeginImageChange() noexcept;
 
@@ -373,7 +378,10 @@ namespace D3D11ImageView
 		// LOD 0은 m_originalImage에 보관한다. 이 목록의 인덱스 0은 LOD 1이다.
 		std::vector<SharedLodImage> m_lodImages;
         std::vector<std::uint64_t> m_lodLastUsed;
-        std::uint64_t m_cpuLodBudgetBytes = 256ull * 1024ull * 1024ull;
+        static constexpr std::uint64_t MinAutoBudget = 256ull * 1024 * 1024;
+        static constexpr std::uint64_t MaxAutoBudget = 1152ull * 1024 * 1024;
+        std::optional<std::uint64_t> m_fixedCpuLodBudget;
+        std::uint64_t m_cpuLodBudgetBytes = MinAutoBudget;
 
 		// 해당 LOD를 처음 사용할 때 슬롯만 확보한다. GPU 자원은 필요한 타일만 만든다.
 		std::vector<TileSlots> m_tilesByLod;
@@ -394,6 +402,10 @@ namespace D3D11ImageView
 		// 두 스레드 사이의 요청, 결과 전달 보호
 		std::mutex m_workerMutex;
 		std::condition_variable_any m_workerCondition;
+
+        // 32비트 이미지 크기에서 원본 포함 최대 33단계다. 단계당 해제 대기는 하나로 제한한다.
+        std::array<SharedLodImage, 33> m_pendingReleases{};
+        bool m_hasPendingReleases = false;
 
 		// 아직 작업 스레드가 가져가지 않은 최신 요청
 		std::optional<LodBuildRequest> m_pendingLodRequest;

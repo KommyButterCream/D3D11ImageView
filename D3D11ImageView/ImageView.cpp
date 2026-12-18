@@ -3,6 +3,7 @@
 
 #include <cstdint>   // for std::uint8_t, std::uint64_t
 #include <memory>    // for std::make_unique, std::unique_ptr
+#include <optional> // for std::nullopt
 #include <span>      // for std::span
 #include <utility>   // for std::move
 
@@ -73,6 +74,16 @@ namespace D3D11ImageView
     HRESULT ImageView::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
     {
         return m_impl->SetImageSharedTexture(sharedHandle, acquireKey, releaseKey);
+    }
+
+    HRESULT ImageView::SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept
+    {
+        return m_impl->SetCpuLodBudgetBytes(bytes);
+    }
+
+    HRESULT ImageView::ResetCpuLodBudget() noexcept
+    {
+        return m_impl->SetCpuLodBudgetBytes(std::nullopt);
     }
 
     HRESULT ImageView::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)

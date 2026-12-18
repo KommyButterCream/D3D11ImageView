@@ -10,6 +10,7 @@
 #include <vector>    // for std::vector
 #include <utility>   // for std::move
 #include <cstdint>   // for std::uint8_t, std::uint64_t
+#include <optional> // for std::optional
 #include <span>      // for std::span
 #include <algorithm> // for std::min
 #include <cmath>     // for std::isfinite, std::lerp, std::hypot, std::exp, std::expm1, std::log
@@ -1131,6 +1132,14 @@ namespace D3D11ImageView
     SharedImage Engine::OriginalImage() const noexcept
     {
         return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;
+    }
+
+    void Engine::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+    {
+        if (m_imageLayer)
+        {
+            m_imageLayer->SetCpuLodBudgetBytes(bytes);
+        }
     }
 
     HRESULT Engine::SetOwnedImage(ImageData image)
