@@ -157,6 +157,7 @@ namespace D3D11ImageView
         struct RenderCommandCompletion
         {
             UniqueHandle m_event;
+            DWORD m_renderThreadId = 0; // 대기 진단용 접수 시점의 스레드 ID
 
             // 렌더 스레드가 기록하고, 호출자는 완료 신호 이후 읽는다.
             HRESULT m_result = E_PENDING;
@@ -299,8 +300,8 @@ namespace D3D11ImageView
         // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
         HRESULT EnqueueRenderCommandLocked(RenderCommand& command) noexcept;
-        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr,
-            SharedImage* original = nullptr) noexcept;
+        HRESULT SubmitSynchronousCommand(RenderCommand& command, std::shared_ptr<RenderCommandCompletion>& completion) noexcept;
+        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr, SharedImage* original = nullptr) noexcept;
         HRESULT PostPoolCommandAndWait(RenderCommand command) noexcept;
         void ResetTexturePoolLocked() noexcept;
         HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;

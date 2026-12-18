@@ -111,13 +111,13 @@ namespace D3D11ImageView
         HRESULT EndEdit(Point2D point);
         HRESULT DeleteSelected();
         void CancelEdit() noexcept;
-        void Notify(ROIChange change, const ROIInfo& item) const;
+        void NotifyEdit(ROIChange change, const ROIInfo& item) const;
 
         ROIEditMode m_mode = ROIEditMode::Select;
         EditState m_edit{};
         ROIId m_nextId = 1;
-        ROIVisitor m_listener = nullptr;
-        void* m_user = nullptr;
+        ROIVisitor m_changeCallback = nullptr;
+        void* m_changeUserData = nullptr;
 
         // --- ROI 데이터 ---
 

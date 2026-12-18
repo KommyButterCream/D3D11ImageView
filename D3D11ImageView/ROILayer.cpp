@@ -277,8 +277,8 @@ namespace D3D11ImageView
     void ROILayer::Shutdown() noexcept
     {
         ClearROIs();
-        m_listener = nullptr;
-        m_user = nullptr;
+        m_changeCallback = nullptr;
+        m_changeUserData = nullptr;
         m_mode = ROIEditMode::Select;
         m_brush.Reset();
         m_initialized = false;
@@ -621,8 +621,8 @@ namespace D3D11ImageView
 
     HRESULT ROILayer::SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept
     {
-        m_listener = visitor;
-        m_user = user;
+        m_changeCallback = visitor;
+        m_changeUserData = user;
 
         return S_OK;
     }

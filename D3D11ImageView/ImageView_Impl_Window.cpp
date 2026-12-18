@@ -135,16 +135,7 @@ namespace D3D11ImageView
 
             if (SUCCEEDED(result))
             {
-                m_renderThreadId = GetThreadId(m_renderThread.native_handle());
-
-                if (m_renderThreadId == 0)
-                {
-                    result = HRESULT_FROM_WIN32(GetLastError());
-                }
-                else
-                {
-                    m_acceptingCommands = true;
-                }
+                m_acceptingCommands = true;
             }
         }
 

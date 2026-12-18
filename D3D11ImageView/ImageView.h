@@ -38,6 +38,8 @@ namespace D3D11ImageView
 
     // 공유 풀 API 외에는 부모와 같은 UI 스레드에서 호출한다.
     // 객체 삭제 및 재생성 전에는 외부 작업 스레드의 사용을 끝낸다.
+    // 콜백 안에서 객체를 삭제하지 않는다. 렌더 콜백에서는 동기 API와 UI 대기를 피한다.
+    // UI 작업이 필요하면 필요한 값을 복사하고 PostMessage 등으로 전달한다.
     class ImageView
     {
     public:
@@ -123,7 +125,7 @@ namespace D3D11ImageView
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT UnregisterTexturePool(std::uint64_t poolGeneration);
 
         // 풀 해제 실패 시 제어 스레드에서만 호출한다. 렌더 콜백 종료까지 기다리며 HWND는 유지한다.
-        // UI·렌더 스레드에서 호출하거나 Create/Destroy와 동시에 호출하지 않는다.
+        // UI·렌더 스레드의 호출은 무시한다. Create/Destroy와 동시에 호출하지 않는다.
         D3D11IMAGEVIEW_API void AbortRendering(HRESULT failure) noexcept;
 
         // --- 레이어 · 표시 --- //
@@ -134,6 +136,7 @@ namespace D3D11ImageView
 
         // --- 이미지 파일 --- //
         // UI 스레드에서 호출한다. S_OK는 접수, S_FALSE는 대화상자 취소다.
+        // userData는 콜백 교체·해제 또는 창 파괴까지 유지한다.
         // 완료 콜백은 UI 스레드에서 실행한다. 창 파괴 시 작업을 중단하고 콜백을 생략한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT OpenImage(const wchar_t* path);
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SaveImage(const wchar_t* path);
@@ -171,7 +174,13 @@ namespace D3D11ImageView
 
         // 편집은 기본적으로 꺼져 있다. 외부에서 목록을 변경하면 진행 중인 드래그를 취소한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIEditMode(ROIEditMode mode);
+
+        // 렌더 스레드에서 대화형 편집 결과만 알린다. 외부 API로 변경한 내용은 통지하지 않는다.
+        // userData는 콜백 교체·해제 성공 또는 렌더 스레드 종료까지 유지한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetROIChangeCallback(ROIVisitor callback, void* userData);
+
+        // 세 조회 함수는 렌더 스레드에서 Snapshot을 전달하며 반환 후 콜백과 userData를 보관하지 않는다.
+        // ROI와 꼭짓점은 각 콜백 안에서만 유효하다. 보관하려면 값을 복사한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT ReadROI(
             ROIId id,
             ROIVisitor callback,

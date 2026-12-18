@@ -2,6 +2,7 @@
 
 #include "FrameClock.h"
 
+#include <strsafe.h>
 #include <atomic> // for std::memory_order_relaxed
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
@@ -14,6 +15,18 @@ namespace D3D11ImageView
 {
     namespace
     {
+        constexpr DWORD WaitWarningMs = 5000;
+
+        // 대기 시간이 길어져도 호출자가 빌려준 메모리는 명령 완료까지 유지한다.
+        void TraceCommandWait(unsigned type, ULONGLONG started, DWORD renderId, HRESULT error) noexcept
+        {
+            wchar_t message[256]{};
+            StringCchPrintfW(message, ARRAYSIZE(message),
+                L"[ImageView] command=%u caller=%lu render=%lu elapsed=%llu ms async=0x%08lX\n",
+                type, GetCurrentThreadId(), renderId, GetTickCount64() - started, static_cast<DWORD>(error));
+            OutputDebugStringW(message);
+        }
+
         HRESULT WaitForHandleWithMessages(HANDLE handle) noexcept
         {
             while (true)
@@ -210,16 +223,8 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageView_Impl::PostPoolCommandAndWait(RenderCommand command) noexcept
+    HRESULT ImageView_Impl::SubmitSynchronousCommand(RenderCommand& command, std::shared_ptr<RenderCommandCompletion>& completion) noexcept
     {
-        // UI에서는 동기 윈도우 메시지를 처리하는 기존 대기 경로를 사용한다.
-        if (GetCurrentThreadId() == m_threadId)
-        {
-            return PostRenderCommandAndWait(std::move(command));
-        }
-
-        std::shared_ptr<RenderCommandCompletion> completion;
-
         try
         {
             completion = std::make_shared<RenderCommandCompletion>();
@@ -242,18 +247,48 @@ namespace D3D11ImageView
 
         command.completion = completion;
 
-        {
-            std::lock_guard<std::mutex> lock(m_commandMutex);
-            const HRESULT result = EnqueueRenderCommandLocked(command);
+        std::lock_guard<std::mutex> lock(m_commandMutex);
 
-            if (FAILED(result))
-            {
-                return result;
-            }
+        // 렌더 콜백에서 자신의 명령 완료를 기다리지 않도록 접수 전에 차단한다.
+        if (GetCurrentThreadId() == m_renderThreadId)
+        {
+            return RPC_E_WRONG_THREAD;
+        }
+
+        completion->m_renderThreadId = m_renderThreadId;
+
+        return EnqueueRenderCommandLocked(command);
+    }
+
+    HRESULT ImageView_Impl::PostPoolCommandAndWait(RenderCommand command) noexcept
+    {
+        // UI에서는 동기 윈도우 메시지를 처리하는 기존 대기 경로를 사용한다.
+        if (GetCurrentThreadId() == m_threadId)
+        {
+            return PostRenderCommandAndWait(std::move(command));
+        }
+
+        std::shared_ptr<RenderCommandCompletion> completion;
+        const auto type = command.type;
+        const HRESULT result = SubmitSynchronousCommand(command, completion);
+
+        if (FAILED(result))
+        {
+            return result;
         }
 
         // 종료 시 취소된 명령도 완료 신호를 받는다. UI 소유 스레드 핸들은 빌리지 않는다.
-        if (WaitForSingleObject(completion->m_event.get(), INFINITE) != WAIT_OBJECT_0)
+        const auto started = GetTickCount64();
+        DWORD status = WaitForSingleObject(completion->m_event.get(), WaitWarningMs);
+
+        if (status == WAIT_TIMEOUT)
+        {
+            // Timeout 까지 완료 이벤트가 전달되지 않으면 진단 로그 1회 출력 후 명령 완료까지 무한 대기
+            TraceCommandWait(static_cast<unsigned>(type), started, completion->m_renderThreadId, m_asyncResult.load());
+            status = WaitForSingleObject(completion->m_event.get(), INFINITE);
+        }
+
+        if (status != WAIT_OBJECT_0)
         {
             std::terminate();
         }
@@ -279,30 +314,8 @@ namespace D3D11ImageView
         }
 
         std::shared_ptr<RenderCommandCompletion> completion;
-
-        try
-        {
-            completion = std::make_shared<RenderCommandCompletion>();
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
-
-        completion->m_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-
-        if (!completion->m_event)
-        {
-            return HRESULT_FROM_WIN32(GetLastError());
-        }
-
-        command.completion = completion;
-
-        HRESULT result = PostRenderCommand(std::move(command));
+        const auto type = command.type;
+        HRESULT result = SubmitSynchronousCommand(command, completion);
 
         if (FAILED(result))
         {
@@ -317,13 +330,34 @@ namespace D3D11ImageView
 
         // 동기 메시지 처리 중 생성·해제·명령 제출의 재진입을 막는다.
         m_lifecycleBusy = true;
+        const auto started = GetTickCount64();
+        bool warned = false;
 
         while (true)
         {
+            // 동기 메시지를 처리해도 최초 대기 시점을 기준으로 한 번만 진단한다.
+            DWORD timeout = INFINITE;
+
+            if (!warned)
+            {
+                const auto elapsed = GetTickCount64() - started;
+
+                if (elapsed >= WaitWarningMs)
+                {
+                    // Timeout 까지 완료 이벤트가 전달되지 않으면 진단 로그 출력
+                    TraceCommandWait(static_cast<unsigned>(type), started, completion->m_renderThreadId, m_asyncResult.load());
+                    warned = true;
+                }
+                else
+                {
+                    timeout = WaitWarningMs - static_cast<DWORD>(elapsed);
+                }
+            }
+
             const DWORD status = MsgWaitForMultipleObjectsEx(
                 2,
                 handles,
-                INFINITE,
+                timeout,
                 QS_SENDMESSAGE,
                 MWMO_INPUTAVAILABLE);
 
@@ -350,6 +384,11 @@ namespace D3D11ImageView
                 const HRESULT asyncResult = m_asyncResult.load();
                 result = FAILED(asyncResult) ? asyncResult : E_ABORT;
                 break;
+            }
+
+            if (status == WAIT_TIMEOUT)
+            {
+                continue;
             }
 
             if (status == WAIT_OBJECT_0 + 2)
@@ -959,6 +998,15 @@ namespace D3D11ImageView
         // 제어 스레드는 UI 소유 HWND를 파괴하지 않고 명령 접수만 차단한다.
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
+            const DWORD caller = GetCurrentThreadId();
+
+            if (caller == m_threadId || caller == m_renderThreadId)
+            {
+                OutputDebugStringW(L"[ImageView] AbortRendering requires a control thread.\n");
+
+                return;
+            }
+
             RecordRenderFailure(FAILED(failure) ? failure : E_FAIL);
             m_acceptingCommands = false;
             if (m_renderActive.load() && !SetEvent(m_renderWakeEvent))
@@ -976,7 +1024,6 @@ namespace D3D11ImageView
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
             m_acceptingCommands = false;
-            m_renderThreadId = 0;
         }
 
         if (m_renderThread.joinable())
@@ -1043,6 +1090,12 @@ namespace D3D11ImageView
         catch (...)
         {
             result = E_FAIL;
+        }
+
+        if (SUCCEEDED(result))
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            m_renderThreadId = GetCurrentThreadId();
         }
 
         m_renderActive.store(SUCCEEDED(result));
@@ -1323,7 +1376,13 @@ namespace D3D11ImageView
 
         // GPU 자원은 사용한 렌더 스레드에서 해제한다.
         m_engine.Shutdown();
-        m_renderActive.store(false);
+        // 종료 중에도 마지막 콜백과 레이어 소멸까지 렌더 스레드를 식별한다.
+        {
+            std::lock_guard<std::mutex> lock(m_commandMutex);
+            m_renderThreadId = 0;
+            m_renderActive.store(false);
+        }
+
         m_renderActive.notify_all();
     }
 

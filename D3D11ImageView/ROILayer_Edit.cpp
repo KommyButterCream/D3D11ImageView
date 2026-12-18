@@ -39,11 +39,11 @@ namespace D3D11ImageView
         m_edit = {};
     }
 
-    void ROILayer::Notify(ROIChange change, const ROIInfo& item) const
+    void ROILayer::NotifyEdit(ROIChange change, const ROIInfo& item) const
     {
-        if (m_listener)
+        if (m_changeCallback)
         {
-            m_listener(change, item, m_user);
+            m_changeCallback(change, item, m_changeUserData);
         }
     }
 
@@ -342,7 +342,7 @@ namespace D3D11ImageView
         if (result == S_OK)
         {
             m_selectedId = m_items[index].m_id;
-            Notify(create ? ROIChange::Created : ROIChange::Updated, m_items[index]);
+            NotifyEdit(create ? ROIChange::Created : ROIChange::Updated, m_items[index]);
         }
 
         return result;
@@ -361,7 +361,7 @@ namespace D3D11ImageView
 
                 if (result == S_OK)
                 {
-                    Notify(ROIChange::Deleted, removed);
+                    NotifyEdit(ROIChange::Deleted, removed);
                 }
 
                 return result;
