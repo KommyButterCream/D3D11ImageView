@@ -1070,6 +1070,11 @@ namespace D3D11ImageView
         return m_imageLayer->DiscardTextureFrame(frame, reason);
     }
 
+    HRESULT Engine::GetPoolSyncError() const noexcept
+    {
+        return m_imageLayer ? m_imageLayer->GetPoolSyncError() : E_UNEXPECTED;
+    }
+
     HRESULT Engine::UnregisterTexturePool(std::uint64_t poolGeneration) noexcept
     {
         if (m_imageLayer == nullptr)

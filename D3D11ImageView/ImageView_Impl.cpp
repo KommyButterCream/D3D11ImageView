@@ -168,11 +168,11 @@ namespace D3D11ImageView
             return createResult;
         }
 
-        std::vector<std::uint64_t> pendingSequences;
+        std::vector<SlotState> slotStates;
 
         try
         {
-            pendingSequences.resize(slots.size(), 0);
+            slotStates.resize(slots.size());
         }
         catch (const std::bad_alloc&)
         {
@@ -238,7 +238,8 @@ namespace D3D11ImageView
             return E_ABORT;
         }
 
-        m_slotPendingSequences.swap(pendingSequences);
+        m_slotStates.swap(slotStates);
+        m_poolSyncError = S_OK;
         m_lastSubmittedSequence = 0;
         m_activePoolGeneration = generation;
         m_frameReturnedCallback = onFrameReturned;
@@ -281,7 +282,7 @@ namespace D3D11ImageView
 
         if (SUCCEEDED(result))
         {
-            m_slotPendingSequences[frame.m_slotIndex] = frame.m_sequence;
+            m_slotStates[frame.m_slotIndex].m_pendingSequence = frame.m_sequence;
             m_lastSubmittedSequence = frame.m_sequence;
         }
 
@@ -291,7 +292,8 @@ namespace D3D11ImageView
     void ImageView_Impl::ResetTexturePoolLocked() noexcept
     {
         // 이전 풀의 프레임과 구분하기 위해 마지막 발급 번호는 유지한다.
-        m_slotPendingSequences.clear();
+        m_slotStates.clear();
+        m_poolSyncError = S_OK;
         m_lastSubmittedSequence = 0;
         m_activePoolGeneration = 0;
         m_frameReturnedCallback = nullptr;
@@ -886,7 +888,7 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        if (frame.m_slotIndex >= m_slotPendingSequences.size())
+        if (frame.m_slotIndex >= m_slotStates.size())
         {
             return E_INVALIDARG;
         }
@@ -896,7 +898,19 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        if (m_slotPendingSequences[frame.m_slotIndex] != 0)
+        if (FAILED(m_poolSyncError))
+        {
+            return m_poolSyncError;
+        }
+
+        const auto& slot = m_slotStates[frame.m_slotIndex];
+
+        if (FAILED(slot.m_error))
+        {
+            return slot.m_error;
+        }
+
+        if (slot.m_pendingSequence != 0)
         {
             return HRESULT_FROM_WIN32(ERROR_BUSY);
         }

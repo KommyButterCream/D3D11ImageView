@@ -289,7 +289,7 @@ namespace D3D11ImageView
 
         // --- 공유 프레임 반환 · 취소 (렌더 스레드) --- //
         // 일치하는 미반환 프레임을 찾아 슬롯을 비웠을 때만 true를 반환한다.
-        [[nodiscard]] bool ReleaseTextureFrameSlot(const SharedFrameId& frame) noexcept;
+        [[nodiscard]] bool ReleaseTextureFrameSlot(const FrameReturnInfo& info) noexcept;
 
         // 실행하지 못한 프레임의 접근 권한을 반환하고 결과를 통지한다.
         void CancelTextureFrame(RenderCommand& command) noexcept;
@@ -446,8 +446,14 @@ namespace D3D11ImageView
         std::vector<RenderCommand> m_renderCommands;
 
         // --- 공유 풀 · 슬롯 접수 상태 --- //
-        // 0이면 미접수, 그 외에는 아직 반환하지 않은 프레임 순번이다.
-        std::vector<std::uint64_t> m_slotPendingSequences;
+        struct SlotState
+        {
+            std::uint64_t m_pendingSequence = 0;
+            HRESULT m_error = S_OK;
+        };
+
+        std::vector<SlotState> m_slotStates;
+        HRESULT m_poolSyncError = S_OK;
         // 거절된 제출은 반영하지 않는다. m_commandMutex로 보호한다.
         std::uint64_t m_lastSubmittedSequence = 0;
         // 같은 객체에서는 발급 번호를 재사용하지 않는다.

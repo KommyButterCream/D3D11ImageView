@@ -815,7 +815,10 @@ namespace D3D11ImageView
         return ProcessSharedTexture(&context, *texture.Get(), description, *keyedMutex.Get(), acquireKey, releaseKey);
     }
 
-    HRESULT ImageLayer::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept
+    HRESULT ImageLayer::RegisterTexturePool(
+        std::uint64_t poolGeneration, 
+        std::span<const TexturePoolSlot> slots, 
+        TextureHandleKind kind) noexcept
     {
         if (!m_device || m_poolGeneration != 0)
         {
@@ -959,6 +962,9 @@ namespace D3D11ImageView
         m_displayedLod.reset();
         m_fallbackLod.reset();
         m_imageSRV.Reset();
+        m_copyTexture.Reset();
+        m_copySRV.Reset();
+        m_copyDesc = {};
         m_imageTexture.Reset();
         m_imageTextureDesc = {};
         m_imageFormat = DXGI_FORMAT_UNKNOWN;
@@ -976,8 +982,7 @@ namespace D3D11ImageView
         info.m_reason = FrameReturnReason::Failed;
         info.m_result = E_INVALIDARG;
 
-        if ((reason != FrameReturnReason::Copied && reason != FrameReturnReason::Dropped &&
-             reason != FrameReturnReason::Canceled) ||
+        if ((reason != FrameReturnReason::Copied && reason != FrameReturnReason::Dropped && reason != FrameReturnReason::Canceled) ||
             (reason == FrameReturnReason::Copied && context == nullptr) ||
             frame.m_poolGeneration == 0 ||
             frame.m_poolGeneration != m_poolGeneration ||
@@ -985,6 +990,13 @@ namespace D3D11ImageView
             frame.m_sequence == 0)
         {
             return info;
+        }
+
+        // 풀 격리 전에 접수된 프레임도 생산자에게 키를 돌려주되 화면에는 반영하지 않는다.
+        if (FAILED(m_poolSyncError))
+        {
+            context = nullptr;
+            reason = FrameReturnReason::Canceled;
         }
 
         auto& slot = m_poolSlots[frame.m_slotIndex];
@@ -995,7 +1007,8 @@ namespace D3D11ImageView
             m_poolTextureDesc,
             *slot.m_keyedMutex.Get(),
             slot.m_acquireKey,
-            slot.m_releaseKey);
+            slot.m_releaseKey,
+            &m_poolSyncError);
 
         if (SUCCEEDED(info.m_result))
         {
@@ -1011,7 +1024,8 @@ namespace D3D11ImageView
         const D3D11_TEXTURE2D_DESC& sourceDesc,
         IDXGIKeyedMutex& keyedMutex,
         UINT64 acquireKey,
-        UINT64 releaseKey) noexcept
+        UINT64 releaseKey,
+        HRESULT* poolSyncError) noexcept
     {
         constexpr DWORD AcquireTimeoutMilliseconds = 100;
         const HRESULT acquireResult = keyedMutex.AcquireSync(acquireKey, AcquireTimeoutMilliseconds);
@@ -1032,20 +1046,35 @@ namespace D3D11ImageView
         }
 
         // context가 없으면 복사만 생략한다. 획득한 접근 권한은 항상 반환한다.
-        const HRESULT copyResult = context ? CopyImageTexture(*context, texture, sourceDesc) : S_OK;
+        const HRESULT copyResult = context ? PrepareTextureCopy(*context, texture, sourceDesc) : S_OK;
         const HRESULT releaseResult = keyedMutex.ReleaseSync(releaseKey);
 
         // 생산자의 재사용에 영향을 주는 반환 실패를 우선 보고한다.
         if (releaseResult != S_OK)
         {
-            return FAILED(releaseResult) ? releaseResult : E_FAIL;
+            const HRESULT error = FAILED(releaseResult) ? releaseResult : E_FAIL;
+
+            if (poolSyncError && SUCCEEDED(*poolSyncError))
+            {
+                *poolSyncError = error;
+            }
+
+            return error;
+        }
+
+        if (context && SUCCEEDED(copyResult))
+        {
+            CommitTextureCopy();
         }
 
         return copyResult;
     }
 
-    HRESULT ImageLayer::OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind,
-        Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture, D3D11_TEXTURE2D_DESC& description)
+    HRESULT ImageLayer::OpenSharedTexture(
+        HANDLE sharedHandle, 
+        TextureHandleKind kind,
+        Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture,
+        D3D11_TEXTURE2D_DESC& description)
     {
         if (!m_device)
         {
@@ -1106,29 +1135,66 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageLayer::CopyImageTexture(ID3D11DeviceContext& context,
-        ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept
+    bool ImageLayer::IsCopyContextValid(ID3D11DeviceContext& context) const noexcept
     {
-        // 입력 장치와 속성은 직접 입력 또는 공유 리소스를 열 때 확인한다.
-        Microsoft::WRL::ComPtr<ID3D11Device> contextDevice;
-        context.GetDevice(contextDevice.GetAddressOf());
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        context.GetDevice(device.GetAddressOf());
 
-        if (contextDevice.Get() != m_device.Get() ||
-            context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
-        {
-            return E_INVALIDARG;
-        }
+        return device.Get() == m_device.Get() && context.GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE;
+    }
 
-        // 내부 텍스처의 나머지 속성은 생성 시 고정된다.
-        if (m_imageTexture &&
+    HRESULT ImageLayer::CopyImageTexture(
+        ID3D11DeviceContext& context,
+        ID3D11Texture2D& texture,
+        const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept
+    {
+        if (m_imageTexture && 
             m_imageTextureDesc.Width == sourceDesc.Width &&
             m_imageTextureDesc.Height == sourceDesc.Height &&
             m_imageTextureDesc.Format == sourceDesc.Format)
         {
+            if (!IsCopyContextValid(context))
+            {
+                return E_INVALIDARG;
+            }
+
             context.CopyResource(m_imageTexture.Get(), &texture);
 
             return m_device->GetDeviceRemovedReason();
         }
+
+        const HRESULT result = PrepareTextureCopy(context, texture, sourceDesc);
+
+        if (SUCCEEDED(result))
+        {
+            CommitTextureCopy();
+        }
+
+        return result;
+    }
+
+    HRESULT ImageLayer::PrepareTextureCopy(
+        ID3D11DeviceContext& context,
+        ID3D11Texture2D& texture,
+        const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept
+    {
+        if (!IsCopyContextValid(context))
+        {
+            return E_INVALIDARG;
+        }
+
+        if (m_copyTexture && 
+            m_copyDesc.Width == sourceDesc.Width &&
+            m_copyDesc.Height == sourceDesc.Height &&
+            m_copyDesc.Format == sourceDesc.Format)
+        {
+            context.CopyResource(m_copyTexture.Get(), &texture);
+
+            return m_device->GetDeviceRemovedReason();
+        }
+
+        m_copySRV.Reset();
+        m_copyTexture.Reset();
 
         // 최초 입력 또는 크기와 포맷 중 하나가 바뀌면 새 복사본을 준비한다.
         D3D11_TEXTURE2D_DESC description{};
@@ -1176,23 +1242,45 @@ namespace D3D11ImageView
             return result;
         }
 
-        m_tileCache.ClearImage();
-        m_selectedLod.reset();
-        m_displayedLod.reset();
-        m_fallbackLod.reset();
-
-        m_imageTextureDesc = description;
-        m_imageTexture = std::move(copiedTexture);
-        m_imageSRV = std::move(imageSRV);
-        m_imageFormat = description.Format;
-        m_imageWidth = description.Width;
-        m_imageHeight = description.Height;
+        m_copyDesc = description;
+        m_copyTexture = std::move(copiedTexture);
+        m_copySRV = std::move(imageSRV);
 
         return S_OK;
     }
 
+    void ImageLayer::CommitTextureCopy() noexcept
+    {
+        if (!m_imageTexture)
+        {
+            m_tileCache.ClearImage();
+            m_selectedLod.reset();
+            m_displayedLod.reset();
+            m_fallbackLod.reset();
+        }
+
+        // 같은 크기의 연속 프레임은 이전 화면을 다음 복사 대상으로 재사용한다.
+        m_imageTexture.Swap(m_copyTexture);
+        m_imageSRV.Swap(m_copySRV);
+        const auto previous = m_imageTextureDesc;
+        m_imageTextureDesc = m_copyDesc;
+        m_copyDesc = previous;
+        m_imageFormat = m_imageTextureDesc.Format;
+        m_imageWidth = m_imageTextureDesc.Width;
+        m_imageHeight = m_imageTextureDesc.Height;
+
+        if (m_copyDesc.Width != m_imageWidth ||
+            m_copyDesc.Height != m_imageHeight ||
+            m_copyDesc.Format != m_imageFormat)
+        {
+            m_copySRV.Reset();
+            m_copyTexture.Reset();
+        }
+    }
+
     void ImageLayer::ClearTexturePool() noexcept
     {
+        m_poolSyncError = S_OK;
         m_poolSlots.clear();
         m_poolTextureDesc = {};
         m_poolGeneration = 0;
@@ -1297,8 +1385,13 @@ namespace D3D11ImageView
     {
         const auto [width, height] = image.m_size;
         const auto format = image.m_format;
+
         const HRESULT result = m_tileCache.SetImage(
-            width, height, image.m_stride, format, std::move(image.m_pixels));
+            width,
+            height, 
+            image.m_stride,
+            format, 
+            std::move(image.m_pixels));
 
         if (FAILED(result))
         {
@@ -1310,6 +1403,9 @@ namespace D3D11ImageView
         m_displayedLod.reset();
         m_fallbackLod.reset();
         m_imageSRV.Reset();
+        m_copyTexture.Reset();
+        m_copySRV.Reset();
+        m_copyDesc = {};
         m_imageTexture.Reset();
         m_imageTextureDesc = {};
         m_imageFormat = format;

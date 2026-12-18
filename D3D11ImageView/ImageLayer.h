@@ -45,6 +45,7 @@ namespace D3D11ImageView
 
         [[nodiscard]] FrameReturnInfo DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept;
 
+        [[nodiscard]] HRESULT GetPoolSyncError() const noexcept { return m_poolSyncError; }
         HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
         HRESULT SetOwnedImage(ImageData image);
@@ -110,14 +111,18 @@ namespace D3D11ImageView
         HRESULT ProcessSharedTexture(ID3D11DeviceContext* context,
             ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc,
             IDXGIKeyedMutex& keyedMutex,
-            UINT64 acquireKey, UINT64 releaseKey) noexcept;
+            UINT64 acquireKey, UINT64 releaseKey, HRESULT* poolSyncError = nullptr) noexcept;
 
         HRESULT OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind,
             Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture, D3D11_TEXTURE2D_DESC& description);
 
+        [[nodiscard]] bool IsCopyContextValid(ID3D11DeviceContext& context) const noexcept;
         HRESULT CopyImageTexture(ID3D11DeviceContext& context,
             ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
 
+        HRESULT PrepareTextureCopy(ID3D11DeviceContext& context,
+            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
+        void CommitTextureCopy() noexcept;
         void ClearTexturePool() noexcept;
 
         // 화면 배율에 맞는 기본 LOD를 구한다. 픽셀이나 GPU 자원은 생성하지 않는다.
@@ -137,6 +142,7 @@ namespace D3D11ImageView
         // 렌더 스레드에서만 접근하는 등록된 GPU 리소스다.
         std::vector<RegisteredTextureSlot> m_poolSlots;
         std::uint64_t m_poolGeneration = 0;
+        HRESULT m_poolSyncError = S_OK;
         D3D11_TEXTURE2D_DESC m_poolTextureDesc{};
 
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
@@ -160,6 +166,10 @@ namespace D3D11ImageView
 
         // 입력 풀과 독립적으로 마지막 복사본을 유지한다.
         // 표시 영역과 실제 복사 대상의 크기는 다를 수 있다.
+        // 공유 키 반환이 성공하기 전에는 현재 화면용 텍스처를 덮어쓰지 않는다.
+        D3D11_TEXTURE2D_DESC m_copyDesc{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_copyTexture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_copySRV;
         D3D11_TEXTURE2D_DESC m_imageTextureDesc{};
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_imageTexture;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageSRV;

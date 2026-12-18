@@ -68,8 +68,10 @@ namespace D3D11ImageView
     }
 
     // --- 공유 프레임 반환 · 취소 (렌더 스레드) --- //
-    bool ImageView_Impl::ReleaseTextureFrameSlot(const SharedFrameId& frame) noexcept
+    bool ImageView_Impl::ReleaseTextureFrameSlot(const FrameReturnInfo& info) noexcept
     {
+        const auto& frame = info.m_frame;
+        const HRESULT poolError = m_engine.GetPoolSyncError();
         std::lock_guard<std::mutex> lock(m_commandMutex);
 
         if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_activePoolGeneration)
@@ -77,7 +79,7 @@ namespace D3D11ImageView
             return false;
         }
 
-        if (frame.m_slotIndex >= m_slotPendingSequences.size())
+        if (frame.m_slotIndex >= m_slotStates.size())
         {
             return false;
         }
@@ -87,14 +89,17 @@ namespace D3D11ImageView
             return false;
         }
 
-        auto& pendingSequence = m_slotPendingSequences[frame.m_slotIndex];
+        auto& slot = m_slotStates[frame.m_slotIndex];
 
-        if (pendingSequence != frame.m_sequence)
+        if (slot.m_pendingSequence != frame.m_sequence)
         {
             return false;
         }
 
-        pendingSequence = 0;
+        // 콜백에서 재제출하더라도 실패한 슬롯 또는 풀에 다시 접근할 수 없다.
+        slot.m_pendingSequence = 0;
+        slot.m_error = info.m_result;
+        m_poolSyncError = poolError;
 
         return true;
     }
@@ -127,7 +132,7 @@ namespace D3D11ImageView
         if (info.m_frame.m_poolGeneration != command.frame.m_poolGeneration ||
             info.m_frame.m_slotIndex != command.frame.m_slotIndex ||
             info.m_frame.m_sequence != command.frame.m_sequence ||
-            !ReleaseTextureFrameSlot(command.frame))
+            !ReleaseTextureFrameSlot(info))
         {
             // 불일치한 슬롯은 건드리지 않고 접수한 원래 식별자로 한 번만 반납한다.
             RecordRenderFailure(E_UNEXPECTED);
@@ -601,8 +606,8 @@ namespace D3D11ImageView
                         m_hasPendingVideoFrame = true;
                     }
 
-                    // 실패 통지를 받은 사용자가 추가 제출하기 전에 접수를 차단한다.
-                    if (FAILED(result))
+                    // 장치 손실은 렌더 전체에 영향을 주므로 콜백 전에 접수를 막는다.
+                    if (FAILED(result) && !TryHandleCommandError(command, result))
                     {
                         RecordRenderFailure(result);
                     }
@@ -953,6 +958,11 @@ namespace D3D11ImageView
 
             break;
 
+        case RenderCommand::Type::SetImageSharedTexture:
+        case RenderCommand::Type::SubmitTextureFrame:
+            // 공유 입력 오류는 해당 리소스에서 처리한다. 장치 오류는 아래에서 제외한다.
+            break;
+
         case RenderCommand::Type::AddLayer:
             // 초기화 실패 시 Engine이 새 레이어만 정리한다.
             break;
@@ -978,7 +988,8 @@ namespace D3D11ImageView
             return false;
         }
 
-        if (!command.completion)
+        // 풀 프레임은 전용 반환 콜백으로 원래 HRESULT를 전달한다.
+        if (!command.completion && command.type != RenderCommand::Type::SubmitTextureFrame)
         {
             m_lastCommandError.store(result);
         }

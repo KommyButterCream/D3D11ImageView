@@ -82,6 +82,7 @@ namespace D3D11ImageView
 
         // NT 공유 핸들을 접수하며, 반환 전에 DLL 소유 핸들을 복제한다.
         // 원본 재사용은 함수 반환이 아닌 keyed mutex의 접근 권한 획득으로 결정한다.
+        // 열기·동기화 실패는 ConsumeLastCommandError로 확인한다. 키 반환이 불확실하면 리소스를 교체한다.
         D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
         // 이미지 데이터는 반환 전에 복사한다. S_OK는 실행 완료가 아닌 명령 접수다.
@@ -116,6 +117,8 @@ namespace D3D11ImageView
         // 접수 실패 시에는 반환 콜백을 호출하지 않는다.
         // 반환 콜백은 렌더 스레드에서 함수 반환보다 먼저 실행될 수 있다.
         // 연속된 동일 풀 프레임은 최신 것만 복사하고 이전 것은 Dropped로 반환한다.
+        // Failed 슬롯은 재등록 전까지 제출할 수 없다. WAIT_ABANDONED는 공유 리소스 재생성이 필요하다.
+        // 키 반환 실패 시 풀 전체의 새 제출을 거절한다. 제어 스레드에서 해제 후 새 풀을 등록한다.
         [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SubmitTextureFrame(const SharedFrameId& frame);
 
         // UI 또는 제어 스레드에서 호출한다.

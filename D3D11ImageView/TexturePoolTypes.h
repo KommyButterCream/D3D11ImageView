@@ -48,7 +48,8 @@ namespace D3D11ImageView
 	{
 		SharedFrameId m_frame;
 
-		// 실패 반환은 원본 슬롯의 재사용을 보장하지 않는다.
+		// Failed는 해당 슬롯을 다시 쓰지 말고 m_result로 원인을 확인한다.
+		// 시간 초과는 ERROR_TIMEOUT, 공유 잠금 손상은 ERROR_ABANDONED_WAIT_0의 HRESULT다.
 		FrameReturnReason m_reason = FrameReturnReason::Failed;
 		HRESULT m_result = E_PENDING;
 	};
