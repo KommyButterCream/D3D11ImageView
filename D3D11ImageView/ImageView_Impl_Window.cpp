@@ -29,7 +29,7 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_window || m_lifecycleBusy)
+        if (m_window || m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }
@@ -88,13 +88,27 @@ namespace D3D11ImageView
         }
 
         m_lastResult = S_OK;
+        m_viewState = ViewState::Creating;
+        m_lifecycleBusy = true;
         const HWND window = CreateWindowExW(0, m_className, L"D3D11ImageView",
                                             WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP,
                                             bounds.left, bounds.top, bounds.right - bounds.left,
                                             bounds.bottom - bounds.top, parent, nullptr, m_module, this);
-        if (!window)
+        m_lifecycleBusy = false;
+
+        if (!window || window != m_window || m_viewState == ViewState::Closing)
         {
-            result = HRESULT_FROM_WIN32(GetLastError());
+            const DWORD error = GetLastError();
+            result = !window && error ? HRESULT_FROM_WIN32(error) : E_ABORT;
+            if (m_viewState == ViewState::Closing)
+            {
+                FinishWindowCleanup();
+            }
+            else
+            {
+                CleanupWindow();
+            }
+
             ReleaseClass();
 
             return result;
@@ -110,7 +124,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        m_ready = true;
+        m_viewState = ViewState::Running;
 
         result = QueueRender();
 
@@ -152,7 +166,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (m_lifecycleBusy)
+        if (m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }
@@ -209,10 +223,28 @@ namespace D3D11ImageView
     // --- 윈도우 수명 · 메시지 진입점 --- //
     void ImageView_Impl::CleanupWindow() noexcept
     {
-        m_ready = false;
-        StopFile();
+        if (m_viewState == ViewState::Closed || m_viewState == ViewState::Empty ||
+            m_viewState == ViewState::Closing)
+        {
+            return;
+        }
 
+        // 캡처 해제와 메시지 대기에서 재진입하기 전에 종료 상태를 확정한다.
+        m_viewState = ViewState::Closing;
+        RequestRenderStop();
+
+        if (!m_lifecycleBusy)
+        {
+            FinishWindowCleanup();
+        }
+    }
+
+    void ImageView_Impl::FinishWindowCleanup() noexcept
+    {
+        m_menuOpen = false;
+        m_editCapture = false;
         StopPan();
+        StopFile();
         StopRenderThread();
         m_renderErrorCallback = nullptr;
         m_renderErrorUserData = nullptr;
@@ -229,6 +261,7 @@ namespace D3D11ImageView
         }
 
         m_asyncResult.store(S_OK);
+        m_viewState = ViewState::Closed;
     }
 
     HRESULT ImageView_Impl::ReleaseClass() noexcept

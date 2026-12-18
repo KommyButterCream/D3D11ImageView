@@ -363,14 +363,27 @@ namespace D3D11ImageView
                     0,
                     PM_NOREMOVE | PM_QS_SENDMESSAGE);
 
+                // 창 파괴가 중첩되면 대기 핸들을 다시 사용하지 않고 종료를 마친다.
+                if (m_viewState == ViewState::Closing)
+                {
+                    result = E_ABORT;
+                    break;
+                }
+
                 continue;
             }
 
             result = status == WAIT_FAILED ? HRESULT_FROM_WIN32(GetLastError()) : E_FAIL;
 
             RecordRenderFailure(result);
-            StopRenderThread();
+            CleanupWindow();
             break;
+        }
+
+        if (m_viewState == ViewState::Closing)
+        {
+            // 명령이 호출자 메모리를 참조할 수 있으므로 반환 전에 반드시 합류한다.
+            FinishWindowCleanup();
         }
 
         m_lifecycleBusy = false;
@@ -837,7 +850,7 @@ namespace D3D11ImageView
 
         if (FAILED(result))
         {
-            StopRenderThread();
+            CleanupWindow();
             CloseHandle(initializationCompleted);
 
             return result;
@@ -852,10 +865,19 @@ namespace D3D11ImageView
             result = initializationResult;
         }
 
-        if (FAILED(result))
+        if (m_viewState == ViewState::Closing)
         {
-            // 지역 변수와 이벤트를 해제하기 전에 스레드를 종료한다.
-            StopRenderThread();
+            result = E_ABORT;
+        }
+        else if (FAILED(result))
+        {
+            CleanupWindow();
+        }
+
+        if (m_viewState == ViewState::Closing)
+        {
+            // 초기화 결과와 이벤트는 스레드가 종료될 때까지 살아 있어야 한다.
+            FinishWindowCleanup();
         }
 
         CloseHandle(initializationCompleted);
@@ -949,11 +971,8 @@ namespace D3D11ImageView
         m_renderActive.wait(true);
     }
 
-    void ImageView_Impl::StopRenderThread() noexcept
+    void ImageView_Impl::RequestRenderStop() noexcept
     {
-        const bool wasLifecycleBusy = m_lifecycleBusy;
-        m_lifecycleBusy = true;
-
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
             m_acceptingCommands = false;
@@ -968,7 +987,13 @@ namespace D3D11ImageView
             {
                 std::terminate();
             }
+        }
+    }
 
+    void ImageView_Impl::StopRenderThread() noexcept
+    {
+        if (m_renderThread.joinable())
+        {
             const HRESULT result = WaitForHandleWithMessages(m_renderThread.native_handle());
 
             // 종료 확인 없이 객체와 이벤트를 해제하면 수명이 깨진다.
@@ -985,8 +1010,6 @@ namespace D3D11ImageView
             CloseHandle(m_renderWakeEvent);
             m_renderWakeEvent = nullptr;
         }
-
-        m_lifecycleBusy = wasLifecycleBusy;
     }
 
     void ImageView_Impl::RenderThreadMain(

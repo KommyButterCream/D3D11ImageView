@@ -195,7 +195,11 @@ namespace D3D11ImageView
     {
         if (m_fileThread.joinable())
         {
-            KillTimer(m_window, FileTimer);
+            if (m_window)
+            {
+                KillTimer(m_window, FileTimer);
+            }
+
             m_fileThread.request_stop();
             m_fileThread.join();
         }

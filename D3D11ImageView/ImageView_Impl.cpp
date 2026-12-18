@@ -43,7 +43,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (m_window || m_lifecycleBusy || m_renderThread.joinable())
+        if (m_window || m_lifecycleBusy || m_viewState == ViewState::Closing || m_renderThread.joinable())
         {
             return HRESULT_FROM_WIN32(ERROR_BUSY);
         }
@@ -705,12 +705,12 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_lifecycleBusy)
+        if (m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }
 
-        if (m_ready)
+        if (m_viewState == ViewState::Running)
         {
             RenderCommand command{};
             command.type = RenderCommand::Type::SetZoomAnimationEnabled;
@@ -736,12 +736,12 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_lifecycleBusy)
+        if (m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }
 
-        if (m_ready)
+        if (m_viewState == ViewState::Running)
         {
             RenderCommand command{};
             command.type = RenderCommand::Type::SetPanInertiaEnabled;
@@ -780,7 +780,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        return m_ready && !m_lifecycleBusy
+        return m_viewState == ViewState::Running && !m_lifecycleBusy
             ? S_OK
             : E_UNEXPECTED;
     }

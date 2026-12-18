@@ -319,6 +319,7 @@ namespace D3D11ImageView
 
         // --- 스레드 --- //
         HRESULT StartRenderThread(HWND window);
+        void RequestRenderStop() noexcept;
         void StopRenderThread() noexcept;
 
         void RenderThreadMain(
@@ -353,6 +354,7 @@ namespace D3D11ImageView
 
         // --- 윈도우 수명 · 메시지 진입점 --- //
         void CleanupWindow() noexcept;
+        void FinishWindowCleanup() noexcept;
         HRESULT ReleaseClass() noexcept;
         static bool ValidBounds(const RECT& bounds, bool allowEmpty) noexcept;
         LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
@@ -398,8 +400,10 @@ namespace D3D11ImageView
         wchar_t m_className[96]{};
         DWORD m_threadId = GetCurrentThreadId();
         HRESULT m_lastResult = S_OK;
-        bool m_ready = false; // 창과 렌더 스레드 초기화가 끝나 사용 가능한가
-        bool m_lifecycleBusy = false; // 동기 대기 중 변경 API 재진입을 막는다.
+        // UI 스레드 전용. 창 파괴 메시지가 중첩되어도 종료 요청은 한 번만 한다.
+        enum class ViewState { Empty, Creating, Running, Closing, Closed };
+        ViewState m_viewState = ViewState::Empty;
+        bool m_lifecycleBusy = false; // 창 생성·파괴 및 동기 대기 중 API 재진입 차단
 
         // --- 메뉴 입력 --- //
         // 파일 작업 결과는 스레드 종료 확인 후 UI에서 읽는다.
