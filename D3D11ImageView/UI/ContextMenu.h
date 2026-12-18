@@ -12,6 +12,7 @@ namespace D3D11ImageView::UI
     {
         Open,
         Hover,
+        RestartHover, // 병합 중 다른 항목을 거쳤으므로 지연 시간을 다시 시작한다.
         Press,
         Release,
         Focus,

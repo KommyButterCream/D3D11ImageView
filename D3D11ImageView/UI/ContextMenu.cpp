@@ -168,11 +168,13 @@ namespace D3D11ImageView::UI
             return;
         }
 
+        const bool hover = action == MenuAction::Hover || action == MenuAction::RestartHover;
+
         if (action == MenuAction::Press)
         {
             m_pressed = index;
         }
-        else if (action != MenuAction::Hover)
+        else if (!hover)
         {
             m_pressed = -1;
         }
@@ -180,7 +182,7 @@ namespace D3D11ImageView::UI
         if (action != MenuAction::Hover || index != m_hover)
         {
             m_hover = index;
-            m_delay = action == MenuAction::Hover ? Menu::HoverDelay : 0.0;
+            m_delay = hover ? Menu::HoverDelay : 0.0;
         }
     }
 

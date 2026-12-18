@@ -3,6 +3,7 @@
 #include "FrameClock.h"
 
 #include <strsafe.h>
+#include <cmath> // for std::isfinite
 #include <atomic> // for std::memory_order_relaxed
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
@@ -160,6 +161,135 @@ namespace D3D11ImageView
         return EnqueueRenderCommandLocked(command);
     }
 
+    ImageView_Impl::MergeKey ImageView_Impl::GetMergeKey(RenderCommand& command) noexcept
+    {
+        // 동기 명령은 앞선 변경을 관찰하고 자체 완료 신호를 받아야 한다.
+        if (command.m_completion)
+        {
+            return MergeKey::None;
+        }
+
+        using Type = RenderCommand::Type;
+
+        switch (command.GetType())
+        {
+        case Type::Inspector:
+            return MergeKey::Inspector;
+        case Type::Crosshair:
+            return MergeKey::Crosshair;
+        case Type::EditROI:
+            return command.Motion().m_action == EditAction::Hover ? MergeKey::ROIHover : MergeKey::None;
+        case Type::MenuInput:
+            return command.Overlay().m_action == UI::MenuAction::Hover ? MergeKey::MenuHover : MergeKey::None;
+        case Type::PanBy:
+            return MergeKey::PanBy;
+        case Type::Resize:
+            return MergeKey::Resize;
+        default:
+            return MergeKey::None;
+        }
+    }
+
+    bool ImageView_Impl::TryMergePendingCommandLocked(MergeKey key, RenderCommand& command) noexcept
+    {
+        if (key == MergeKey::None)
+        {
+            return false;
+        }
+
+        // 이전에 등록된 command 가 있는지 조회한다.
+        const auto position = m_mergeIndices[static_cast<std::size_t>(key)];
+
+        if (!position)
+        {
+            // 순서가 중요한 command 가 이전에 들어온 경우라면
+            // 인덱스 테이블이 초기화되어 있을 수 있다.
+            // 등록된 command 가 없으므로 merge 할 수 없다.
+            return false;
+        }
+
+        // 이전에 등록된 command 가 있으므로
+        // key 의 성격에 따라 갱신을 시도한다.
+        // 단순 값을 덮어 쓰기도 하고, 누적시키는 것도 있다.
+        auto& pending = m_renderCommands[position - 1];
+
+        switch (key)
+        {
+        case MergeKey::PanBy:
+        {
+            auto& delta = pending.Motion().m_point;
+            const auto& incoming = command.Motion().m_point;
+            const Point2D sum{ delta.m_x + incoming.m_x, delta.m_y + incoming.m_y };
+
+            // 0 이동은 카메라가 무시한다. 왕복 이동의 Fit 해제와 애니메이션 중단을 보존한다.
+            if ((sum.m_x == 0.0 && sum.m_y == 0.0) ||
+                !std::isfinite(sum.m_x) ||
+                !std::isfinite(sum.m_y))
+            {
+                return false;
+            }
+
+            delta = sum;
+            break;
+        }
+
+        case MergeKey::MenuHover:
+        {
+            auto& menu = pending.Overlay();
+            const auto index = command.Overlay().m_index;
+
+            if (menu.m_index != index)
+            {
+                menu.m_action = UI::MenuAction::RestartHover;
+                menu.m_index = index;
+            }
+            break;
+        }
+
+        case MergeKey::Crosshair:
+            pending.Overlay() = std::move(command.Overlay());
+            break;
+
+        case MergeKey::Inspector:
+        case MergeKey::ROIHover:
+            pending.Motion() = command.Motion();
+            break;
+
+        case MergeKey::Resize:
+            pending.Control() = command.Control();
+            break;
+
+        default:
+            return false;
+        }
+
+        return true;
+    }
+
+    void ImageView_Impl::RecordMergeIndexLocked(MergeKey key) noexcept
+    {
+        if (key == MergeKey::None)
+        {
+            // 병합 불가능한 명령이 접수되면 인덱스 테이블을 초기화하여
+            // 기존 명령들이 큐에 그대로 남아있고 순서, 값이 바뀌지 않게 한다.
+            m_mergeIndices.fill(0);
+
+            return;
+        }
+
+        // 크기 변경은 다른 입력과 순서를 바꿀 수 없으므로 연속된 Resize만 합친다.
+        if (key == MergeKey::Resize)
+        {
+            m_mergeIndices.fill(0);
+        }
+        else
+        {
+            m_mergeIndices[static_cast<std::size_t>(MergeKey::Resize)] = 0;
+        }
+
+        m_mergeIndices[static_cast<std::size_t>(key)] = m_renderCommands.size();
+    }
+
     HRESULT ImageView_Impl::EnqueueRenderCommandLocked(RenderCommand& command) noexcept
     {
         const HRESULT result = m_asyncResult.load();
@@ -174,27 +304,11 @@ namespace D3D11ImageView
             return E_ABORT;
         }
 
-        // 연속된 호버는 다음 프레임에 사용할 마지막 위치만 남긴다.
-        if (command.GetType() == RenderCommand::Type::EditROI && command.Motion().m_action == EditAction::Hover &&
-            !m_renderCommands.empty())
+        const auto key = GetMergeKey(command);
+
+        // 기존 명령의 깨우기 신호가 유효하므로 다시 알릴 필요가 없다.
+        if (TryMergePendingCommandLocked(key, command))
         {
-            auto& last = m_renderCommands.back();
-
-            if (last.GetType() == command.GetType() && last.Motion().m_action == EditAction::Hover)
-            {
-                last.Motion().m_point = command.Motion().m_point;
-
-                return S_OK;
-            }
-        }
-
-        // 잠금 안에서 아직 소비되지 않은 마지막 크기만 교체한다. 기존 깨우기 신호는 유효하다.
-        if (command.GetType() == RenderCommand::Type::Resize &&
-            !m_renderCommands.empty() &&
-            m_renderCommands.back().GetType() == RenderCommand::Type::Resize)
-        {
-            m_renderCommands.back().Control() = command.Control();
-
             return S_OK;
         }
 
@@ -221,6 +335,9 @@ namespace D3D11ImageView
 
             return wakeResult;
         }
+
+        // 접수 실패 시 기존 인덱스가 유지되도록 깨우기까지 성공한 뒤 기록한다.
+        RecordMergeIndexLocked(key);
 
         return S_OK;
     }
@@ -450,6 +567,13 @@ namespace D3D11ImageView
         }
     }
 
+    bool ImageView_Impl::IsSupersededFrame(const SharedFrameId& frame, RenderCommand* next) noexcept
+    {
+        // 폐기 프레임도 공유 키와 슬롯을 반납해야 하므로 접수 단계에서 덮어쓰지 않는다.
+        return next && next->GetType() == RenderCommand::Type::SubmitTextureFrame &&
+            next->Frame().m_frame.m_poolGeneration == frame.m_poolGeneration;
+    }
+
     HRESULT ImageView_Impl::ProcessRenderCommands(std::stop_token stopToken, std::vector<RenderCommand>& commands) noexcept
     {
         HRESULT result = S_OK;
@@ -460,6 +584,7 @@ namespace D3D11ImageView
                 std::lock_guard<std::mutex> lock(m_commandMutex);
                 // 비어 있지만 용량은 남은 소비 버퍼를 생산자에게 돌려준다.
                 commands.swap(m_renderCommands);
+                m_mergeIndices.fill(0);
             }
 
             // 작업 실행
@@ -585,13 +710,8 @@ namespace D3D11ImageView
                 case RenderCommand::Type::SubmitTextureFrame:
                 {
                     const auto& frame = command.Frame().m_frame;
-                    // 연속된 동일 풀 프레임만 병합하며 다른 명령의 순서는 넘지 않는다.
                     const auto next = iterator + 1;
-
-                    const bool superseded =
-                        next != commands.end() &&
-                        next->GetType() == RenderCommand::Type::SubmitTextureFrame &&
-                        next->Frame().m_frame.m_poolGeneration == frame.m_poolGeneration;
+                    const bool superseded = IsSupersededFrame(frame, next == commands.end() ? nullptr : &*next);
 
                     const FrameReturnInfo info =
                         superseded
@@ -1379,6 +1499,7 @@ namespace D3D11ImageView
 
                 canceledResult = m_asyncResult.load();
                 canceledCommands.swap(m_renderCommands);
+                m_mergeIndices.fill(0);
             }
 
             // 프레임 반환과 동기 명령 완료 통지는 모두 잠금 밖에서 처리한다.

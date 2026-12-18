@@ -16,6 +16,8 @@
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 // --- 표준 라이브러리 --- //
+#include <array> // for std::array
+#include <cstddef> // for std::size_t
 #include <atomic>  // for std::atomic
 #include <cstdint> // for std::uint8_t, std::uint64_t
 #include <memory>  // for std::unique_ptr, std::shared_ptr
@@ -386,6 +388,21 @@ namespace D3D11ImageView
 
         // --- 명령 큐 · 동기 완료 --- //
         HRESULT PostRenderCommand(RenderCommand command) noexcept;
+        enum class MergeKey : std::size_t
+        {
+            Inspector,
+            Crosshair,
+            ROIHover,
+            MenuHover,
+            PanBy,
+            Resize,
+            None
+        };
+
+        static MergeKey GetMergeKey(RenderCommand& command) noexcept;
+        bool TryMergePendingCommandLocked(MergeKey key, RenderCommand& command) noexcept;
+        void RecordMergeIndexLocked(MergeKey key) noexcept;
+        static bool IsSupersededFrame(const SharedFrameId& frame, RenderCommand* next) noexcept;
         HRESULT EnqueueRenderCommandLocked(RenderCommand& command) noexcept;
         HRESULT SubmitSynchronousCommand(RenderCommand& command, std::shared_ptr<RenderCommandCompletion>& completion) noexcept;
         HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr, SharedImage* original = nullptr) noexcept;
@@ -540,6 +557,8 @@ namespace D3D11ImageView
         // 큐와 슬롯 접수·반환 기록을 짧게 보호한다.
         std::mutex m_commandMutex;
         std::vector<RenderCommand> m_renderCommands;
+        // 0은 미등록, 나머지는 생산자 큐의 인덱스 + 1이다. 벡터 재할당에도 유효하다.
+        std::array<std::size_t, static_cast<std::size_t>(MergeKey::None)> m_mergeIndices{};
 
         // --- 공유 풀 · 슬롯 접수 상태 --- //
         struct SlotState
