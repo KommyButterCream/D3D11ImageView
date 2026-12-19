@@ -145,12 +145,12 @@ namespace D3D11ImageView
                     }
 
                     // 이미지가 없는 경우 LOD 이미지 새롭게 추가
-                    m_lodImages.push_back(std::move(result.m_image));
+                    m_lodImages.push_back({ std::move(result.m_image) });
                     changed = true;
                 }
                 else
                 {
-                    auto& image = m_lodImages[result.m_level - 1];
+                    auto& image = m_lodImages[result.m_level - 1].m_image;
 
                     // 이미 준비된 축소본은 중복 결과로 교체하지 않는다.
                     if (!image)

@@ -219,8 +219,7 @@ namespace D3D11ImageView
         {
             try
             {
-                RenderCommand command(m_file.m_decoded.m_format == DXGI_FORMAT_R8_UNORM
-                    ? RenderCommand::Type::SetImageGray8 : RenderCommand::Type::SetImageBGRA8);
+                RenderCommand command(RenderCommand::Type::SetImage);
                 command.Image() = std::move(m_file.m_decoded);
                 result = PostRenderCommandAndWait(std::move(command));
             }

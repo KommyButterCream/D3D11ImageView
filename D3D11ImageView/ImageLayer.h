@@ -10,7 +10,7 @@
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include <vector> // for std::vector
-#include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::uint32_t, std::uint64_t
 #include <span>    // for std::span
 #include <optional> // for std::optional
 
@@ -29,18 +29,6 @@ namespace D3D11ImageView
 
         // --- CPU 이미지 입력 --- //
         HRESULT SetOwnedImage(ImageData image);
-
-        HRESULT SetImageBGRA8(
-            std::uint32_t width,
-            std::uint32_t height,
-            std::uint32_t stride,
-            std::span<const std::uint8_t> pixels);
-
-        HRESULT SetImageGray8(
-            std::uint32_t width,
-            std::uint32_t height,
-            std::uint32_t stride,
-            std::span<const std::uint8_t> pixels);
 
         void ClearImage() noexcept;
 
@@ -108,17 +96,18 @@ namespace D3D11ImageView
             return m_tileCache.TryReadPixel(static_cast<UINT>(point.m_x), static_cast<UINT>(point.m_y), pixel);
         }
 
-        [[nodiscard]] std::uint32_t GetImageWidth() const noexcept
+        [[nodiscard]] ImageSize GetImageSize() const noexcept
         {
-            return m_imageWidth;
-        }
-
-        [[nodiscard]] std::uint32_t GetImageHeight() const noexcept
-        {
-            return m_imageHeight;
+            return m_tileCache.HasImage() ? m_tileCache.GetImageSize()
+                : ImageSize{ m_imageTexture.m_desc.Width, m_imageTexture.m_desc.Height };
         }
 
     private:
+        [[nodiscard]] DXGI_FORMAT GetImageFormat() const noexcept
+        {
+            return m_tileCache.HasImage() ? m_tileCache.GetImageFormat() : m_imageTexture.m_desc.Format;
+        }
+
         // 내부 검증에서만 등록 슬롯과 LOD 선택 상태에 접근한다.
         friend struct ImageLayerTestAccess;
 
@@ -217,16 +206,9 @@ namespace D3D11ImageView
         };
 
     private:
-        // --- 초기화 및 CPU 이미지 입력 --- //
+        // --- 초기화 --- //
         static HRESULT CreateShadersAndLayout(ID3D11Device& device, RenderResources& resources);
         static HRESULT CreateBuffersAndSampler(ID3D11Device& device, RenderResources& resources);
-
-        HRESULT UploadImage(
-            std::uint32_t width,
-            std::uint32_t height,
-            std::uint32_t stride,
-            std::span<const std::uint8_t> pixels,
-            DXGI_FORMAT format);
 
         // --- 공통 렌더링 --- //
         [[nodiscard]] ID3D11PixelShader* ImagePixelShader() const noexcept;
@@ -287,11 +269,7 @@ namespace D3D11ImageView
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
         RenderResources m_resources;
 
-        // 입력 방식에 관계없이 현재 표시하는 이미지의 정보다.
-        DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
-        std::uint32_t m_imageWidth = 0;
-        std::uint32_t m_imageHeight = 0;
-
+        // CPU 입력은 원본의 크기와 형식을 타일 캐시에서 읽는다.
         TileCache m_tileCache;
         LodState m_lod;
 

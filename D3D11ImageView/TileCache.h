@@ -91,12 +91,7 @@ namespace D3D11ImageView
 		TileCache() = default;
 		~TileCache() noexcept;
 
-		HRESULT SetImage(
-			std::uint32_t width,
-			std::uint32_t height,
-			std::uint32_t stride,
-			DXGI_FORMAT format,
-			std::vector<std::uint8_t> pixels) noexcept;
+		HRESULT SetImage(ImageData image) noexcept;
 
 		void ClearImage() noexcept;
 
@@ -168,14 +163,24 @@ namespace D3D11ImageView
 			return m_originalImage && !m_originalImage->m_pixels.empty();
 		}
 
+        [[nodiscard]] ImageSize GetImageSize() const noexcept
+        {
+            return m_originalImage ? m_originalImage->m_size : ImageSize{};
+        }
+
+        [[nodiscard]] DXGI_FORMAT GetImageFormat() const noexcept
+        {
+            return m_originalImage ? m_originalImage->m_format : DXGI_FORMAT_UNKNOWN;
+        }
+
 		[[nodiscard]] std::uint32_t GetImageWidth() const noexcept
 		{
-			return m_imageWidth;
+			return GetImageSize().m_width;
 		}
 
 		[[nodiscard]] std::uint32_t GetImageHeight() const noexcept
 		{
-			return m_imageHeight;
+			return GetImageSize().m_height;
 		}
 
 		[[nodiscard]] std::uint64_t GetGpuTileBytes() const noexcept
@@ -367,17 +372,18 @@ namespace D3D11ImageView
 	private:
 		// 렌더 스레드에서만 변경한다. 작업 요청에는 현재 값을 복사해서 전달한다.
 		std::uint64_t m_imageGeneration = 0;
-		std::uint32_t m_imageWidth = 0;
-		std::uint32_t m_imageHeight = 0;
-
-		DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
 
 		// 작업 요청이 참조하는 동안에는 이미지 교체 후에도 원본이 유지된다.
 		SharedLodImage m_originalImage;
 
-		// LOD 0은 m_originalImage에 보관한다. 이 목록의 인덱스 0은 LOD 1이다.
-		std::vector<SharedLodImage> m_lodImages;
-        std::vector<std::uint64_t> m_lodLastUsed;
+        struct CpuLodEntry
+        {
+            SharedLodImage m_image;
+            std::uint64_t m_lastUsedFrame = 0;
+        };
+
+        // 원본은 별도로 소유하며 인덱스 0은 LOD 1이다.
+        std::vector<CpuLodEntry> m_lodImages;
         static constexpr std::uint64_t MinAutoBudget = 256ull * 1024 * 1024;
         static constexpr std::uint64_t MaxAutoBudget = 1152ull * 1024 * 1024;
         std::optional<std::uint64_t> m_fixedCpuLodBudget;

@@ -16,7 +16,7 @@
 
 #include <memory> // for std::unique_ptr
 #include <vector> // for std::vector
-#include <cstdint> // for std::uint8_t, std::uint64_t
+#include <cstdint> // for std::uint64_t
 #include <optional> // for std::optional
 #include <span>    // for std::span
 
@@ -98,17 +98,6 @@ namespace D3D11ImageView
         [[nodiscard]] HRESULT GetDeviceRemovedReason() const noexcept;
         SharedImage OriginalImage() const noexcept;
 
-        HRESULT SetImageBGRA8(
-            UINT width, 
-            UINT height, 
-            UINT stride, 
-            std::span<const std::uint8_t> pixels);
-        HRESULT SetImageGray8(
-            UINT width,
-            UINT height,
-            UINT stride,
-            std::span<const std::uint8_t> pixels);
-
         void ClearImage() noexcept;
 
         // 표시 상태가 실제로 변경되었으면 true를 반환한다.
@@ -134,13 +123,6 @@ namespace D3D11ImageView
         [[nodiscard]] bool HasImage() const noexcept;
 
         void UpdateCameraForImage(bool fitToView) noexcept;
-
-        HRESULT UploadImage(
-            UINT width, 
-            UINT height, 
-            UINT stride,
-            std::span<const std::uint8_t> pixels, 
-            DXGI_FORMAT format);
 
     private:
         HANDLE m_frameLatencyWaitableObject = nullptr;

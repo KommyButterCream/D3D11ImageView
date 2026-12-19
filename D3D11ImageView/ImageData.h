@@ -12,7 +12,15 @@ namespace D3D11ImageView
     {
         std::uint32_t m_width = 0;
         std::uint32_t m_height = 0;
+
+        constexpr bool operator==(const ImageSize&) const noexcept = default;
     };
+
+    constexpr unsigned BytesPerPixel(DXGI_FORMAT format) noexcept
+    {
+        return format == DXGI_FORMAT_R8_UNORM ? 1u :
+            format == DXGI_FORMAT_B8G8R8A8_UNORM ? 4u : 0u;
+    }
 
     // 마지막 행 뒤의 여백은 제외한다. 잘못된 레이아웃이나 짧은 버퍼는 0을 반환한다.
     inline std::size_t RequiredImageBytes(
@@ -22,8 +30,7 @@ namespace D3D11ImageView
         DXGI_FORMAT format,
         std::size_t available) noexcept
     {
-        const unsigned bytes = format == DXGI_FORMAT_R8_UNORM ? 1u :
-            format == DXGI_FORMAT_B8G8R8A8_UNORM ? 4u : 0u;
+        const unsigned bytes = BytesPerPixel(format);
 
         if (!width || !height || !bytes || width > stride / bytes)
         {

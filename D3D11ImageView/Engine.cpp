@@ -9,7 +9,7 @@
 #include <new>       // for std::bad_alloc
 #include <vector>    // for std::vector
 #include <utility>   // for std::move
-#include <cstdint>   // for std::uint8_t, std::uint64_t
+#include <cstdint>   // for std::uint64_t
 #include <optional> // for std::optional
 #include <span>      // for std::span
 #include <cmath>     // for std::isfinite
@@ -946,9 +946,7 @@ namespace D3D11ImageView
             return info;
         }
 
-        const bool hadImage = m_imageLayer->HasImage();
-        const UINT previousWidth = m_imageLayer->GetImageWidth();
-        const UINT previousHeight = m_imageLayer->GetImageHeight();
+        const ImageSize previousSize = m_imageLayer->GetImageSize();
 
         const FrameReturnInfo info = m_imageLayer->CopyTextureFrame(*m_context.Get(), frame);
 
@@ -957,11 +955,8 @@ namespace D3D11ImageView
             return info;
         }
 
-        const UINT width = m_imageLayer->GetImageWidth();
-        const UINT height = m_imageLayer->GetImageHeight();
-
         // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
-        UpdateCameraForImage(!hadImage || width != previousWidth || height != previousHeight);
+        UpdateCameraForImage(previousSize != m_imageLayer->GetImageSize());
 
         return info;
     }
@@ -1005,9 +1000,7 @@ namespace D3D11ImageView
             return E_UNEXPECTED;
         }
 
-        const bool hadImage = m_imageLayer->HasImage();
-        const UINT previousWidth = m_imageLayer->GetImageWidth();
-        const UINT previousHeight = m_imageLayer->GetImageHeight();
+        const ImageSize previousSize = m_imageLayer->GetImageSize();
 
         const HRESULT result = m_imageLayer->SetImageSharedTexture(
             *m_context.Get(),
@@ -1020,11 +1013,8 @@ namespace D3D11ImageView
             return result;
         }
 
-        const UINT width = m_imageLayer->GetImageWidth();
-        const UINT height = m_imageLayer->GetImageHeight();
-
         // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
-        UpdateCameraForImage(!hadImage || width != previousWidth || height != previousHeight);
+        UpdateCameraForImage(previousSize != m_imageLayer->GetImageSize());
 
         return S_OK;
     }
@@ -1062,24 +1052,6 @@ namespace D3D11ImageView
         }
 
         return result;
-    }
-
-    HRESULT Engine::SetImageBGRA8(
-        UINT width,
-        UINT height,
-        UINT stride,
-        std::span<const std::uint8_t> pixels)
-    {
-        return UploadImage(width, height, stride, pixels, DXGI_FORMAT_B8G8R8A8_UNORM);
-    }
-
-    HRESULT Engine::SetImageGray8(
-        UINT width,
-        UINT height,
-        UINT stride,
-        std::span<const std::uint8_t> pixels)
-    {
-        return UploadImage(width, height, stride, pixels, DXGI_FORMAT_R8_UNORM);
     }
 
     void Engine::ClearImage() noexcept
@@ -1206,49 +1178,9 @@ namespace D3D11ImageView
         }
 
         StopAnimation();
-        m_camera.SetImageSize(m_imageLayer->GetImageWidth(), m_imageLayer->GetImageHeight());
+        const auto size = m_imageLayer->GetImageSize();
+        m_camera.SetImageSize(size.m_width, size.m_height);
         m_fitToView = true;
         m_camera.Fit();
     }
-
-    HRESULT Engine::UploadImage(
-        UINT width,
-        UINT height,
-        UINT stride,
-        std::span<const std::uint8_t> pixels,
-        DXGI_FORMAT format)
-    {
-        if (m_imageLayer == nullptr)
-        {
-            return E_UNEXPECTED;
-        }
-
-        HRESULT result = E_INVALIDARG;
-
-        switch (format)
-        {
-        case DXGI_FORMAT_B8G8R8A8_UNORM:
-            result = m_imageLayer->SetImageBGRA8(
-                width, height, stride, pixels);
-            break;
-
-        case DXGI_FORMAT_R8_UNORM:
-            result = m_imageLayer->SetImageGray8(
-                width, height, stride, pixels);
-            break;
-
-        default:
-            return E_INVALIDARG;
-        }
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        UpdateCameraForImage(true);
-
-        return S_OK;
-    }
-
 }

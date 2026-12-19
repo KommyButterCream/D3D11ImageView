@@ -653,8 +653,7 @@ namespace D3D11ImageView
                     CompleteRenderCommand(command, command.m_completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
                     continue;
 
-                case RenderCommand::Type::SetImageBGRA8:
-                case RenderCommand::Type::SetImageGray8:
+                case RenderCommand::Type::SetImage:
                 {
                     result = m_engine.SetOwnedImage(std::move(command.Image()));
 
@@ -1075,8 +1074,7 @@ namespace D3D11ImageView
         // 기존 상태를 유지한 채 실패할 수 있는 경로만 허용한다.
         switch (command.GetType())
         {
-        case RenderCommand::Type::SetImageBGRA8:
-        case RenderCommand::Type::SetImageGray8:
+        case RenderCommand::Type::SetImage:
             if (result != E_INVALIDARG && result != E_OUTOFMEMORY)
             {
                 return false;

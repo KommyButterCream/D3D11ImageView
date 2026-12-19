@@ -201,8 +201,9 @@ namespace D3D11ImageView
             return false;
         }
 
-        const double scaleX = static_cast<double>(m_imageWidth) / size.m_width;
-        const double scaleY = static_cast<double>(m_imageHeight) / size.m_height;
+        const auto imageSize = m_tileCache.GetImageSize();
+        const double scaleX = static_cast<double>(imageSize.m_width) / size.m_width;
+        const double scaleY = static_cast<double>(imageSize.m_height) / size.m_height;
 
         return m_tileCache.TryGetVisibleTileRange(
             tiles.m_topLeft.m_x / scaleX, tiles.m_topLeft.m_y / scaleY,
@@ -268,8 +269,9 @@ namespace D3D11ImageView
             return S_OK;
         }
 
-        const double lodToImageX = static_cast<double>(m_imageWidth) / lodSize.m_width;
-        const double lodToImageY = static_cast<double>(m_imageHeight) / lodSize.m_height;
+        const auto imageSize = m_tileCache.GetImageSize();
+        const double lodToImageX = static_cast<double>(imageSize.m_width) / lodSize.m_width;
+        const double lodToImageY = static_cast<double>(imageSize.m_height) / lodSize.m_height;
         for (std::uint32_t row = range.m_firstRow; row < range.m_endRow; ++row)
         {
             for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)

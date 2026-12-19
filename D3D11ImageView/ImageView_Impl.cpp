@@ -150,7 +150,7 @@ namespace D3D11ImageView
     HRESULT ImageView_Impl::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
     {
         return PostImageCommand(
-            RenderCommand::Type::SetImageBGRA8,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
             width,
             height,
             stride,
@@ -160,7 +160,7 @@ namespace D3D11ImageView
     HRESULT ImageView_Impl::SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
     {
         return PostImageCommand(
-            RenderCommand::Type::SetImageGray8,
+            DXGI_FORMAT_R8_UNORM,
             width,
             height,
             stride,
@@ -923,7 +923,7 @@ namespace D3D11ImageView
 
     // --- 명령 큐 · 동기 완료 --- //
     HRESULT ImageView_Impl::PostImageCommand(
-        RenderCommand::Type type,
+        DXGI_FORMAT format,
         UINT width,
         UINT height,
         UINT stride,
@@ -935,8 +935,6 @@ namespace D3D11ImageView
             return readyResult;
         }
 
-        const auto format = type == RenderCommand::Type::SetImageGray8 ? DXGI_FORMAT_R8_UNORM :
-            type == RenderCommand::Type::SetImageBGRA8 ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_UNKNOWN;
         const auto requiredBytes = RequiredImageBytes(width, height, stride, format, pixels.size());
 
         if (!requiredBytes)
@@ -946,7 +944,7 @@ namespace D3D11ImageView
 
         try
         {
-            RenderCommand command(type);
+            RenderCommand command(RenderCommand::Type::SetImage);
             auto& image = command.Image();
             image.m_size = { width, height };
             image.m_stride = stride;

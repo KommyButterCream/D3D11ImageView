@@ -7,10 +7,6 @@
 #include <utility> // for std::move
 #include <cstddef> // for offsetof
 #include <iterator> // for std::size
-#include <cstdint> // for std::uint8_t, std::uint32_t
-#include <span>    // for std::span
-#include <new>     // for std::bad_alloc
-#include <vector>  // for std::vector
 
 #pragma comment(lib, "D3DCompiler.lib")
 
@@ -280,15 +276,7 @@ namespace D3D11ImageView
 
     HRESULT ImageLayer::SetOwnedImage(ImageData image)
     {
-        const auto [width, height] = image.m_size;
-        const auto format = image.m_format;
-
-        const HRESULT result = m_tileCache.SetImage(
-            width,
-            height,
-            image.m_stride,
-            format,
-            std::move(image.m_pixels));
+        const HRESULT result = m_tileCache.SetImage(std::move(image));
 
         if (FAILED(result))
         {
@@ -299,74 +287,8 @@ namespace D3D11ImageView
         m_lod = {};
         m_imageTexture = {};
         m_copyTexture = {};
-        m_imageFormat = format;
-        m_imageWidth = width;
-        m_imageHeight = height;
 
         return S_OK;
-    }
-
-    HRESULT ImageLayer::SetImageBGRA8(
-        std::uint32_t width,
-        std::uint32_t height,
-        std::uint32_t stride,
-        std::span<const std::uint8_t> pixels)
-    {
-        return UploadImage(
-            width,
-            height,
-            stride,
-            pixels,
-            DXGI_FORMAT_B8G8R8A8_UNORM);
-    }
-
-    HRESULT ImageLayer::SetImageGray8(
-        std::uint32_t width,
-        std::uint32_t height,
-        std::uint32_t stride,
-        std::span<const std::uint8_t> pixels)
-    {
-        return UploadImage(
-            width,
-            height,
-            stride,
-            pixels,
-            DXGI_FORMAT_R8_UNORM);
-    }
-
-    HRESULT ImageLayer::UploadImage(
-        std::uint32_t width,
-        std::uint32_t height,
-        std::uint32_t stride,
-        std::span<const std::uint8_t> pixels,
-        DXGI_FORMAT format)
-    {
-        if (!m_device)
-        {
-            return E_UNEXPECTED;
-        }
-
-        const auto requiredBytes = RequiredImageBytes(width, height, stride, format, pixels.size());
-
-        if (!requiredBytes)
-        {
-            return E_INVALIDARG;
-        }
-
-        try
-        {
-            std::vector<std::uint8_t> ownedPixels(pixels.begin(), pixels.end());
-
-            return SetOwnedImage({ { width, height }, stride, format, std::move(ownedPixels) });
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
     }
 
     void ImageLayer::ClearImage() noexcept
@@ -375,9 +297,6 @@ namespace D3D11ImageView
         m_lod = {};
         m_imageTexture = {};
         m_copyTexture = {};
-        m_imageFormat = DXGI_FORMAT_UNKNOWN;
-        m_imageWidth = 0;
-        m_imageHeight = 0;
     }
 
     SharedImage ImageLayer::OriginalImage() const noexcept

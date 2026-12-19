@@ -475,9 +475,6 @@ namespace D3D11ImageView
 
         // 완료된 복사본을 표시하고 이전 화면은 같은 규격의 다음 복사에 재사용한다.
         std::swap(m_imageTexture, m_copyTexture);
-        m_imageFormat = m_imageTexture.m_desc.Format;
-        m_imageWidth = m_imageTexture.m_desc.Width;
-        m_imageHeight = m_imageTexture.m_desc.Height;
 
         if (!m_copyTexture.Matches(m_imageTexture.m_desc))
         {

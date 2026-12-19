@@ -43,7 +43,7 @@ namespace D3D11ImageView
 
     ID3D11PixelShader* ImageLayer::ImagePixelShader() const noexcept
     {
-        return m_imageFormat == DXGI_FORMAT_R8_UNORM
+        return GetImageFormat() == DXGI_FORMAT_R8_UNORM
             ? m_resources.m_grayPixelShader.Get() : m_resources.m_pixelShader.Get();
     }
 
@@ -78,10 +78,11 @@ namespace D3D11ImageView
     void ImageLayer::RenderTexture(const FrameContext& frame) const noexcept
     {
         // 외부 입력은 텍스처 전체를 한 번에 그린다.
+        const auto imageSize = GetImageSize();
         const ImageRegion region
         {
             { 0.0, 0.0 },
-            { static_cast<double>(m_imageWidth), static_cast<double>(m_imageHeight) }
+            { static_cast<double>(imageSize.m_width), static_cast<double>(imageSize.m_height) }
         };
 
         DrawImageRegion(frame, m_imageTexture.m_srv.Get(), region);

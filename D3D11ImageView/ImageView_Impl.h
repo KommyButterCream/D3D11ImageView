@@ -188,8 +188,7 @@ namespace D3D11ImageView
                 SetPanInertiaEnabled,
                 SetCpuLodBudget,
                 GetOriginalImage,
-                SetImageBGRA8,
-                SetImageGray8,
+                SetImage,
                 SetImageTexture,
                 SetImageSharedTexture,
                 RegisterTexturePool,
@@ -294,8 +293,7 @@ namespace D3D11ImageView
                     m_data.emplace<MotionData>();
                     break;
 
-                case Type::SetImageBGRA8:
-                case Type::SetImageGray8:
+                case Type::SetImage:
                     m_data.emplace<ImageData>();
                     break;
 
@@ -418,7 +416,7 @@ namespace D3D11ImageView
         void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
 
         HRESULT PostImageCommand(
-            RenderCommand::Type type,
+            DXGI_FORMAT format,
             UINT width,
             UINT height,
             UINT stride,
