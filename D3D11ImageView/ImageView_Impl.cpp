@@ -142,7 +142,7 @@ namespace D3D11ImageView
             }
         }
 
-        m_cpuLodBudget = bytes;
+        m_settings.m_cpuLodBudget = bytes;
 
         return S_OK;
     }
@@ -197,11 +197,11 @@ namespace D3D11ImageView
             return createResult;
         }
 
-        std::vector<SlotState> slotStates;
+        TexturePoolState pool;
 
         try
         {
-            slotStates.resize(slots.size());
+            pool.m_slots.resize(slots.size());
         }
         catch (const std::bad_alloc&)
         {
@@ -232,7 +232,7 @@ namespace D3D11ImageView
                 return HRESULT_FROM_WIN32(ERROR_BUSY);
             }
 
-            if (m_activePoolGeneration != 0)
+            if (m_pool.m_generation != 0)
             {
                 return E_UNEXPECTED;
             }
@@ -266,12 +266,10 @@ namespace D3D11ImageView
             return E_ABORT;
         }
 
-        m_slotStates.swap(slotStates);
-        m_poolSyncError = S_OK;
-        m_lastSubmittedSequence = 0;
-        m_activePoolGeneration = generation;
-        m_frameReturnedCallback = onFrameReturned;
-        m_frameReturnedUserData = userData;
+        pool.m_generation = generation;
+        pool.m_callback = onFrameReturned;
+        pool.m_userData = userData;
+        m_pool = std::move(pool);
         poolGeneration = generation;
 
         return S_OK;
@@ -303,29 +301,18 @@ namespace D3D11ImageView
             return validation;
         }
 
-        submission.m_callback = m_frameReturnedCallback;
-        submission.m_userData = m_frameReturnedUserData;
+        submission.m_callback = m_pool.m_callback;
+        submission.m_userData = m_pool.m_userData;
 
         const HRESULT result = EnqueueRenderCommandLocked(command);
 
         if (SUCCEEDED(result))
         {
-            m_slotStates[frame.m_slotIndex].m_pendingSequence = frame.m_sequence;
-            m_lastSubmittedSequence = frame.m_sequence;
+            m_pool.m_slots[frame.m_slotIndex].m_pendingSequence = frame.m_sequence;
+            m_pool.m_lastSubmittedSequence = frame.m_sequence;
         }
 
         return result;
-    }
-
-    void ImageView_Impl::ResetTexturePoolLocked() noexcept
-    {
-        // 이전 풀의 프레임과 구분하기 위해 마지막 발급 번호는 유지한다.
-        m_slotStates.clear();
-        m_poolSyncError = S_OK;
-        m_lastSubmittedSequence = 0;
-        m_activePoolGeneration = 0;
-        m_frameReturnedCallback = nullptr;
-        m_frameReturnedUserData = nullptr;
     }
 
     HRESULT ImageView_Impl::UnregisterTexturePool(std::uint64_t poolGeneration)
@@ -348,7 +335,7 @@ namespace D3D11ImageView
                 return HRESULT_FROM_WIN32(ERROR_BUSY);
             }
 
-            if (poolGeneration == 0 || poolGeneration != m_activePoolGeneration)
+            if (poolGeneration == 0 || poolGeneration != m_pool.m_generation)
             {
                 return E_INVALIDARG;
             }
@@ -366,7 +353,7 @@ namespace D3D11ImageView
 
         if (SUCCEEDED(result))
         {
-            ResetTexturePoolLocked();
+            m_pool = {};
         }
 
         m_poolChanging = false;
@@ -414,8 +401,8 @@ namespace D3D11ImageView
 
         if (SUCCEEDED(result))
         {
-            m_crosshairPoint = point;
-            m_crosshairColor = color;
+            m_pointer.m_crosshairPoint = point;
+            m_pointer.m_crosshairColor = color;
         }
 
         return result;
@@ -425,7 +412,7 @@ namespace D3D11ImageView
     {
         const HRESULT ready = CheckReady();
 
-        if (FAILED(ready) || enabled == m_crosshairEnabled)
+        if (FAILED(ready) || enabled == m_pointer.m_crosshairEnabled)
         {
             return ready;
         }
@@ -439,11 +426,11 @@ namespace D3D11ImageView
             point = TrackPointer(cursor);
         }
 
-        const HRESULT result = PostCrosshair(point, m_crosshairColor);
+        const HRESULT result = PostCrosshair(point, m_pointer.m_crosshairColor);
 
         if (SUCCEEDED(result))
         {
-            m_crosshairEnabled = enabled;
+            m_pointer.m_crosshairEnabled = enabled;
             CloseMenu();
         }
 
@@ -467,12 +454,12 @@ namespace D3D11ImageView
             }
         }
 
-        return PostCrosshair(m_crosshairPoint, color);
+        return PostCrosshair(m_pointer.m_crosshairPoint, color);
     }
 
     bool ImageView_Impl::IsCrosshairEnabled() const noexcept
     {
-        return m_crosshairEnabled;
+        return m_pointer.m_crosshairEnabled;
     }
 
     // --- 컨텍스트 메뉴 --- //
@@ -485,7 +472,7 @@ namespace D3D11ImageView
             return ready;
         }
 
-        m_menuEnabled = enabled;
+        m_menu.m_enabled = enabled;
 
         if (!enabled)
         {
@@ -556,9 +543,9 @@ namespace D3D11ImageView
         }
 
         CloseMenu();
-        m_menuLayout = layout;
-        m_menuCallback = items.empty() ? nullptr : callback;
-        m_menuUserData = items.empty() ? nullptr : userData;
+        m_menu.m_layout = layout;
+        m_menu.m_callback = items.empty() ? nullptr : callback;
+        m_menu.m_userData = items.empty() ? nullptr : userData;
 
         return S_OK;
     }
@@ -742,7 +729,7 @@ namespace D3D11ImageView
             }
         }
 
-        m_zoomAnimationEnabled = enabled;
+        m_settings.m_zoomAnimationEnabled = enabled;
 
         return S_OK;
     }
@@ -772,7 +759,7 @@ namespace D3D11ImageView
             }
         }
 
-        m_panInertiaEnabled = enabled;
+        m_settings.m_panInertiaEnabled = enabled;
 
         return S_OK;
     }
@@ -899,27 +886,27 @@ namespace D3D11ImageView
 
     HRESULT ImageView_Impl::ValidateTextureFrameLocked(const SharedFrameId& frame) const noexcept
     {
-        if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_activePoolGeneration)
+        if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_pool.m_generation)
         {
             return E_INVALIDARG;
         }
 
-        if (frame.m_slotIndex >= m_slotStates.size())
+        if (frame.m_slotIndex >= m_pool.m_slots.size())
         {
             return E_INVALIDARG;
         }
 
-        if (frame.m_sequence == 0 || frame.m_sequence <= m_lastSubmittedSequence)
+        if (frame.m_sequence == 0 || frame.m_sequence <= m_pool.m_lastSubmittedSequence)
         {
             return E_INVALIDARG;
         }
 
-        if (FAILED(m_poolSyncError))
+        if (FAILED(m_pool.m_syncError))
         {
-            return m_poolSyncError;
+            return m_pool.m_syncError;
         }
 
-        const auto& slot = m_slotStates[frame.m_slotIndex];
+        const auto& slot = m_pool.m_slots[frame.m_slotIndex];
 
         if (FAILED(slot.m_error))
         {
@@ -988,7 +975,7 @@ namespace D3D11ImageView
 
         if (SUCCEEDED(result))
         {
-            m_editMode = mode;
+            m_roiInput.m_mode = mode;
             ReleaseEditCapture();
         }
 

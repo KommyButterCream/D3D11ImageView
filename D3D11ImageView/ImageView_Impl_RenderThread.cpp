@@ -75,12 +75,12 @@ namespace D3D11ImageView
         const HRESULT poolError = m_engine.GetPoolSyncError();
         std::lock_guard<std::mutex> lock(m_commandMutex);
 
-        if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_activePoolGeneration)
+        if (frame.m_poolGeneration == 0 || frame.m_poolGeneration != m_pool.m_generation)
         {
             return false;
         }
 
-        if (frame.m_slotIndex >= m_slotStates.size())
+        if (frame.m_slotIndex >= m_pool.m_slots.size())
         {
             return false;
         }
@@ -90,7 +90,7 @@ namespace D3D11ImageView
             return false;
         }
 
-        auto& slot = m_slotStates[frame.m_slotIndex];
+        auto& slot = m_pool.m_slots[frame.m_slotIndex];
 
         if (slot.m_pendingSequence != frame.m_sequence)
         {
@@ -100,7 +100,7 @@ namespace D3D11ImageView
         // 콜백에서 재제출하더라도 실패한 슬롯 또는 풀에 다시 접근할 수 없다.
         slot.m_pendingSequence = 0;
         slot.m_error = info.m_result;
-        m_poolSyncError = poolError;
+        m_pool.m_syncError = poolError;
 
         return true;
     }
@@ -1218,14 +1218,14 @@ namespace D3D11ImageView
         {
             // 소비 버퍼는 스레드 수명 동안 유지하며 매 묶음 처리 후 clear만 한다.
             commands.reserve(InitialCommandCapacity);
-            m_engine.SetZoomAnimationEnabled(m_zoomAnimationEnabled);
-            m_engine.SetPanInertiaEnabled(m_panInertiaEnabled);
+            m_engine.SetZoomAnimationEnabled(m_settings.m_zoomAnimationEnabled);
+            m_engine.SetPanInertiaEnabled(m_settings.m_panInertiaEnabled);
 
             result = m_engine.Initialize(window);
 
             if (SUCCEEDED(result))
             {
-                m_engine.SetCpuLodBudgetBytes(m_cpuLodBudget);
+                m_engine.SetCpuLodBudgetBytes(m_settings.m_cpuLodBudget);
                 result = m_engine.SetLodWakeEvent(m_renderWakeEvent);
             }
         }

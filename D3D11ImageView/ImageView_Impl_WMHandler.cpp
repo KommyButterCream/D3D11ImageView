@@ -9,25 +9,22 @@ namespace D3D11ImageView
 {
 
     // --- 입력 · 팬 상태 --- //
-	void ImageView_Impl::StopPan() noexcept
-	{
-		m_panning = false;
-        m_dragStarted = false;
+    void ImageView_Impl::StopPan() noexcept
+    {
+        m_pan.Reset();
 
-		m_panVelocity.Reset();
-
-		if (m_window && GetCapture() == m_window)
-		{
-			ReleaseCapture();
-		}
-	}
+        if (m_window && GetCapture() == m_window)
+        {
+            ReleaseCapture();
+        }
+    }
 
 	void ImageView_Impl::CancelInteraction() noexcept
     {
         CloseMenu();
         ReleaseEditCapture();
 
-        if (m_editMode != ROIEditMode::Select && SUCCEEDED(CheckReady()))
+        if (m_roiInput.m_mode != ROIEditMode::Select && SUCCEEDED(CheckReady()))
         {
             RenderCommand cancel(RenderCommand::Type::EditROI);
             cancel.Motion().m_action = EditAction::Cancel;
@@ -55,50 +52,53 @@ namespace D3D11ImageView
 		}
 	}
 
-	void ImageView_Impl::UpdatePan(POINT current)
-	{
-		if (!m_panning)
-		{
-			return;
-		}
+    void ImageView_Impl::UpdatePan(POINT current)
+    {
+        if (!m_pan.IsActive())
+        {
+            return;
+        }
 
         // 한 번 임계값을 넘으면 시작점으로 돌아와도 클릭으로 바꾸지 않는다.
-        if (!m_dragStarted)
+        if (m_pan.m_state == PanInput::State::Pressed)
         {
             const UINT dpi = GetDpiForWindow(m_window);
 
-            if (std::abs(current.x - m_lastMousePosition.x) < GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
-                std::abs(current.y - m_lastMousePosition.y) < GetSystemMetricsForDpi(SM_CYDRAG, dpi))
+            if (std::abs(current.x - m_pan.m_lastPosition.x) < GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
+                std::abs(current.y - m_pan.m_lastPosition.y) < GetSystemMetricsForDpi(SM_CYDRAG, dpi))
             {
                 return;
             }
 
-            m_dragStarted = true;
+            m_pan.m_state = PanInput::State::Dragging;
         }
 
-		const Point2D delta{ static_cast<double>(current.x) - m_lastMousePosition.x,
-							static_cast<double>(current.y) - m_lastMousePosition.y };
+        const Point2D delta
+        {
+            static_cast<double>(current.x) - m_pan.m_lastPosition.x,
+            static_cast<double>(current.y) - m_pan.m_lastPosition.y
+        };
 
-		m_lastMousePosition = current;
+        m_pan.m_lastPosition = current;
 
-		m_panVelocity.AddSample(
-			{
-				static_cast<double>(current.x),
-				static_cast<double>(current.y)
-			});
+        m_pan.m_velocity.AddSample(
+            {
+                static_cast<double>(current.x),
+                static_cast<double>(current.y)
+            });
 
-		if (delta.m_x == 0.0 && delta.m_y == 0.0)
-		{
-			return;
-		}
+        if (delta.m_x == 0.0 && delta.m_y == 0.0)
+        {
+            return;
+        }
 
-		const HRESULT result = PanBy(delta);
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-			StopPan();
-		}
-	}
+        const HRESULT result = PanBy(delta);
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+            StopPan();
+        }
+    }
 
     // --- 픽셀 정보 --- //
     constexpr UINT_PTR InspectorTimer = 0x4950;
@@ -121,7 +121,7 @@ namespace D3D11ImageView
 
     void ImageView_Impl::UpdateInspector(Point2D point)
     {
-        if (point.m_x == m_inspectorPoint.m_x && point.m_y == m_inspectorPoint.m_y)
+        if (point.m_x == m_pointer.m_inspectorPoint.m_x && point.m_y == m_pointer.m_inspectorPoint.m_y)
         {
             return;
         }
@@ -141,7 +141,7 @@ namespace D3D11ImageView
         {
             KillTimer(m_window, InspectorTimer);
         }
-        else if (m_inspectorPoint.m_x < 0)
+        else if (m_pointer.m_inspectorPoint.m_x < 0)
         {
             // 포커스가 호스트에 있으면 Shift 해제 메시지를 받지 못한다.
             if (GetFocus() != m_window)
@@ -150,7 +150,7 @@ namespace D3D11ImageView
             }
         }
 
-        m_inspectorPoint = point;
+        m_pointer.m_inspectorPoint = point;
     }
 
     // --- 컨텍스트 메뉴 --- //
@@ -161,12 +161,12 @@ namespace D3D11ImageView
         // 열기 명령만 목록을 소유한다. 콜백과 사용자 포인터는 UI 스레드에 남긴다.
         if (action == UI::MenuAction::Open)
         {
-            overlay.m_layout.reset(new (std::nothrow) UI::MenuLayout(m_menuLayout));
+            overlay.m_layout.reset(new (std::nothrow) UI::MenuLayout(m_menu.m_layout));
 
             if (!overlay.m_layout)
             {
                 m_lastResult = E_OUTOFMEMORY;
-                m_menuOpen = false;
+                m_menu.SetOpen(false);
                 StopPan();
 
                 return;
@@ -181,7 +181,7 @@ namespace D3D11ImageView
         if (FAILED(result))
         {
             m_lastResult = result;
-            m_menuOpen = false;
+            m_menu.SetOpen(false);
             StopPan();
         }
     }
@@ -200,40 +200,39 @@ namespace D3D11ImageView
 
         const Point2D position{ static_cast<double>(point.x), static_cast<double>(point.y) };
 
-        for (auto& entry : m_menuLayout.m_entries)
+        for (auto& entry : m_menu.m_layout.m_entries)
         {
             if (entry.m_command == UI::Command::Crosshair)
             {
-                entry.m_checked = m_crosshairEnabled;
+                entry.m_checked = m_pointer.m_crosshairEnabled;
             }
         }
 
-        m_menuLayout.Arrange(
+        m_menu.m_layout.Arrange(
             position,
             static_cast<float>(bounds.right),
             static_cast<float>(bounds.bottom),
             static_cast<float>(dpi) / 96.0f);
 
-        m_menuOpen = true;
-        m_menuHover = -1;
-        m_menuPressed = -1;
+        m_menu.SetOpen(true);
         PostMenu(UI::MenuAction::Open, -1, position);
     }
 
     void ImageView_Impl::CloseMenu(bool activate)
     {
-        if (!m_menuOpen)
+        if (!m_menu.m_open)
         {
             return;
         }
 
-        const auto action = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_command : UI::Command::Separator;
-        const UINT id = activate && m_menuHover >= 0 ? m_menuLayout.m_entries[m_menuHover].m_id : 0;
-        const auto callback = m_menuCallback;
-        void* userData = m_menuUserData;
+        const auto* entry = activate && m_menu.m_hover >= 0 ? &m_menu.m_layout.m_entries[m_menu.m_hover] : nullptr;
+        const auto action = entry ? entry->m_command : UI::Command::Separator;
+        const UINT id = entry ? entry->m_id : 0;
+        const auto callback = m_menu.m_callback;
+        void* userData = m_menu.m_userData;
 
         // ReleaseCapture에서 WM_CAPTURECHANGED가 동기적으로 재진입한다.
-        m_menuOpen = false;
+        m_menu.SetOpen(false);
         PostMenu(UI::MenuAction::Close);
 
         if (m_window && GetCapture() == m_window)
@@ -247,12 +246,12 @@ namespace D3D11ImageView
 
             if (m_viewState == ViewState::Running)
             {
-                m_lastFileResult = result;
+                m_fileUI.m_lastResult = result;
             }
         }
         else if (action == UI::Command::Crosshair)
         {
-            const HRESULT result = SetCrosshairEnabled(!m_crosshairEnabled);
+            const HRESULT result = SetCrosshairEnabled(!m_pointer.m_crosshairEnabled);
 
             if (FAILED(result))
             {
@@ -274,13 +273,13 @@ namespace D3D11ImageView
     {
         if (key == VK_ESCAPE || key == VK_RETURN)
         {
-            CloseMenu(key == VK_RETURN && m_menuHover >= 0);
+            CloseMenu(key == VK_RETURN && m_menu.m_hover >= 0);
         }
         else if (key == VK_UP || key == VK_DOWN)
         {
-            m_menuPressed = -1;
-            m_menuHover = m_menuLayout.Next(m_menuHover, key == VK_UP ? -1 : 1);
-            PostMenu(UI::MenuAction::Focus, m_menuHover);
+            m_menu.m_pressed = -1;
+            m_menu.m_hover = m_menu.m_layout.Next(m_menu.m_hover, key == VK_UP ? -1 : 1);
+            PostMenu(UI::MenuAction::Focus, m_menu.m_hover);
         }
     }
 
@@ -326,7 +325,7 @@ namespace D3D11ImageView
 		case WM_ERASEBKGND: return OnEraseBkgnd();
 		case WM_DESTROY: return OnDestroy();
 		default:
-            if (m_menuOpen && message >= WM_MOUSEFIRST && message <= WM_MOUSELAST)
+            if (m_menu.m_open && message >= WM_MOUSEFIRST && message <= WM_MOUSELAST)
             {
                 return 0;
             }
@@ -476,24 +475,24 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnLButtonDown(LPARAM lParam, bool doubleClick)
     {
-        if (m_menuOpen)
+        if (m_menu.m_open)
         {
             const auto point = MenuPoint(lParam);
 
-            if (!m_menuLayout.Contains(point))
+            if (!m_menu.m_layout.Contains(point))
             {
                 CloseMenu();
             }
             else
             {
-                m_menuPressed = m_menuHover = m_menuLayout.HitTest(point);
-                PostMenu(UI::MenuAction::Press, m_menuPressed);
+                m_menu.m_pressed = m_menu.m_hover = m_menu.m_layout.HitTest(point);
+                PostMenu(UI::MenuAction::Press, m_menu.m_pressed);
             }
 
             return 0;
         }
 
-        if (doubleClick && m_editMode != ROIEditMode::Select)
+        if (doubleClick && m_roiInput.m_mode != ROIEditMode::Select)
         {
             return OnEditMouse(EditAction::Down, lParam);
         }
@@ -511,7 +510,7 @@ namespace D3D11ImageView
             return 0;
         }
 
-        if (m_editMode != ROIEditMode::Select)
+        if (m_roiInput.m_mode != ROIEditMode::Select)
         {
             return OnEditMouse(EditAction::Down, lParam);
         }
@@ -546,12 +545,12 @@ namespace D3D11ImageView
 
     void ImageView_Impl::ReleaseEditCapture() noexcept
     {
-        if (!m_editCapture)
+        if (!m_roiInput.m_captured)
         {
             return;
         }
 
-        m_editCapture = false;
+        m_roiInput.m_captured = false;
 
         if (GetCapture() == m_window)
         {
@@ -561,21 +560,21 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnLButtonUp(LPARAM lParam)
     {
-        if (!m_menuOpen)
+        if (!m_menu.m_open)
         {
             return OnEditMouse(EditAction::Up, lParam);
         }
 
-        m_menuHover = m_menuLayout.HitTest(MenuPoint(lParam));
+        m_menu.m_hover = m_menu.m_layout.HitTest(MenuPoint(lParam));
 
-        if (m_menuHover >= 0 && m_menuHover == m_menuPressed)
+        if (m_menu.m_hover >= 0 && m_menu.m_hover == m_menu.m_pressed)
         {
             CloseMenu(true);
         }
         else
         {
-            m_menuPressed = -1;
-            PostMenu(UI::MenuAction::Release, m_menuHover);
+            m_menu.m_pressed = -1;
+            PostMenu(UI::MenuAction::Release, m_menu.m_hover);
         }
 
         return 0;
@@ -583,7 +582,7 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnMButtonDown(WPARAM wParam, LPARAM lParam)
     {
-        if (!m_menuOpen)
+        if (!m_menu.m_open)
         {
             return DefWindowProcW(m_window, WM_MBUTTONDOWN, wParam, lParam);
         }
@@ -595,9 +594,9 @@ namespace D3D11ImageView
 
     LRESULT ImageView_Impl::OnEditMouse(EditAction action, LPARAM lParam)
     {
-        if (FAILED(CheckReady()) || (m_panning && action != EditAction::Leave) ||
-            (m_editMode == ROIEditMode::Select && action != EditAction::Hover && action != EditAction::Leave) ||
-            (action == EditAction::Up && !m_editCapture))
+        if (FAILED(CheckReady()) || (m_pan.IsActive() && action != EditAction::Leave) ||
+            (m_roiInput.m_mode == ROIEditMode::Select && action != EditAction::Hover && action != EditAction::Leave) ||
+            (action == EditAction::Up && !m_roiInput.m_captured))
         {
             return 0;
         }
@@ -618,7 +617,7 @@ namespace D3D11ImageView
                 return 0;
             }
 
-            m_editCapture = true;
+            m_roiInput.m_captured = true;
         }
 
         RenderCommand command(RenderCommand::Type::EditROI);
@@ -642,73 +641,73 @@ namespace D3D11ImageView
         return 0;
     }
 
-	LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
-	{
-        if (m_menuOpen)
+    LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
+    {
+        if (m_menu.m_open)
         {
             CloseMenu();
 
             return 0;
         }
 
-        if (m_editCapture)
+        if (m_roiInput.m_captured)
         {
             CancelInteraction();
         }
 
-		if (FAILED(CheckReady()))
-		{
-			return 0;
-		}
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		SetFocus(m_window);
+        SetFocus(m_window);
 
-		// 포커스 변경 중 동기 메시지가 처리될 수 있으므로 다시 확인한다.
-		if (FAILED(CheckReady()))
-		{
-			return 0;
-		}
+        // 포커스 변경 중 동기 메시지가 처리될 수 있으므로 다시 확인한다.
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		SetCapture(m_window);
+        SetCapture(m_window);
 
-		if (GetCapture() != m_window)
-		{
-			return 0;
-		}
+        if (GetCapture() != m_window)
+        {
+            return 0;
+        }
 
-		RenderCommand command(RenderCommand::Type::StopAnimation);
+        RenderCommand command(RenderCommand::Type::StopAnimation);
 
-		const HRESULT result = PostRenderCommand(std::move(command));
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-			StopPan();
+        const HRESULT result = PostRenderCommand(std::move(command));
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+            StopPan();
 
-			return 0;
-		}
+            return 0;
+        }
 
-		m_lastMousePosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-		m_panVelocity.Reset();
-		m_panning = true;
-        m_dragStarted = false;
-		m_panVelocity.AddSample({ static_cast<double>(m_lastMousePosition.x), static_cast<double>(m_lastMousePosition.y) });
+        m_pan.Reset();
+        m_pan.m_state = PanInput::State::Pressed;
+        m_pan.m_lastPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        m_pan.m_velocity.AddSample(
+            { static_cast<double>(m_pan.m_lastPosition.x), static_cast<double>(m_pan.m_lastPosition.y) });
 
-		return 0;
-	}
+        return 0;
+    }
 
     void ImageView_Impl::UpdateCrosshair(Point2D point)
     {
-        if (!m_crosshairEnabled)
+        if (!m_pointer.m_crosshairEnabled)
         {
             return;
         }
 
-        if (point.m_x == m_crosshairPoint.m_x && point.m_y == m_crosshairPoint.m_y)
+        if (point.m_x == m_pointer.m_crosshairPoint.m_x && point.m_y == m_pointer.m_crosshairPoint.m_y)
         {
             return;
         }
 
-        const HRESULT result = PostCrosshair(point, m_crosshairColor);
+        const HRESULT result = PostCrosshair(point, m_pointer.m_crosshairColor);
 
         if (FAILED(result))
         {
@@ -721,9 +720,9 @@ namespace D3D11ImageView
         UpdateInspector({ -1, -1 });
         UpdateCrosshair({ -1, -1 });
 
-        if (m_menuOpen)
+        if (m_menu.m_open)
         {
-            m_menuHover = -1;
+            m_menu.m_hover = -1;
             PostMenu(UI::MenuAction::Hover);
 
             return 0;
@@ -739,69 +738,63 @@ namespace D3D11ImageView
         UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{ -1, -1 });
         UpdateCrosshair(point);
 
-        if (m_menuOpen)
+        if (m_menu.m_open)
         {
-            const int hit = m_menuLayout.HitTest(point);
+            const int hit = m_menu.m_layout.HitTest(point);
 
-            if (hit != m_menuHover)
+            if (hit != m_menu.m_hover)
             {
-                m_menuHover = hit;
+                m_menu.m_hover = hit;
                 PostMenu(UI::MenuAction::Hover, hit);
             }
 
             return 0;
         }
 
-        if (!m_panning && !m_editCapture)
+        if (!m_pan.IsActive())
         {
-            return OnEditMouse(EditAction::Hover, lParam);
+            const auto action = m_roiInput.m_captured ? EditAction::Move : EditAction::Hover;
+
+            return OnEditMouse(action, lParam);
         }
 
-        if (!m_panning && m_editCapture)
+        if (GetCapture() != m_window || !(wParam & MK_RBUTTON))
         {
-            return OnEditMouse(EditAction::Move, lParam);
+            StopPan();
+        }
+        else
+        {
+            UpdatePan(cursor);
         }
 
-		if (m_panning)
-		{
-			if (GetCapture() != m_window || !(wParam & MK_RBUTTON))
-			{
-				StopPan();
-			}
-			else
-			{
-				UpdatePan(cursor);
-			}
-		}
+        return 0;
+    }
 
-		return 0;
-	}
-
-	LRESULT ImageView_Impl::OnRButtonUp(LPARAM lParam)
-	{
-        if (m_menuOpen)
+    LRESULT ImageView_Impl::OnRButtonUp(LPARAM lParam)
+    {
+        if (m_menu.m_open)
         {
             return 0;
         }
 
-		if (FAILED(CheckReady()) || !m_panning || GetCapture() != m_window)
-		{
-			StopPan();
-
-			return 0;
-		}
-
-		UpdatePan({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
-
-		// 마지막 이동 명령 전달에 실패했다면 관성을 시작하지 않는다.
-		if (!m_panning)
-		{
-			return 0;
-		}
-
-        if (!m_dragStarted)
+        if (FAILED(CheckReady()) || !m_pan.IsActive() || GetCapture() != m_window)
         {
-            if (!m_menuEnabled)
+            StopPan();
+
+            return 0;
+        }
+
+        UpdatePan({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+
+        // 마지막 이동 명령 전달에 실패했다면 관성을 시작하지 않는다.
+        if (!m_pan.IsActive())
+        {
+            return 0;
+        }
+
+        if (m_pan.m_state == PanInput::State::Pressed)
+        {
+            if (!m_menu.m_enabled)
             {
                 StopPan();
 
@@ -809,54 +802,49 @@ namespace D3D11ImageView
             }
 
             // 팬의 캡처를 그대로 메뉴에 넘겨 창 밖 클릭까지 받는다.
-            m_panning = false;
-            m_panVelocity.Reset();
+            m_pan.Reset();
             OpenMenu({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
 
             return 0;
         }
 
-		const Point2D velocity = m_panVelocity.GetVelocity();
-		StopPan();
+        const Point2D velocity = m_pan.m_velocity.GetVelocity();
+        StopPan();
 
-		RenderCommand command(RenderCommand::Type::StartPanInertia);
-		command.Motion().m_point = velocity;
+        RenderCommand command(RenderCommand::Type::StartPanInertia);
+        command.Motion().m_point = velocity;
 
-		const HRESULT result = PostRenderCommand(std::move(command));
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
+        const HRESULT result = PostRenderCommand(std::move(command));
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
-	LRESULT ImageView_Impl::OnCaptureChanged()
-	{
+    LRESULT ImageView_Impl::OnCaptureChanged()
+    {
         CloseMenu();
 
-        if (m_editCapture)
+        if (m_roiInput.m_captured || m_pan.IsActive())
         {
-            m_editCapture = false;
+            // 캡처는 이미 다른 창으로 넘어갔으므로 다시 해제하지 않는다.
+            m_roiInput.m_captured = false;
             CancelInteraction();
         }
 
-		if (m_panning)
-		{
-			CancelInteraction();
-		}
-
-		return 0;
-	}
+        return 0;
+    }
 
 	LRESULT ImageView_Impl::OnMouseWheel(WPARAM wParam, LPARAM lParam)
 	{
-        if (m_menuOpen)
+        if (m_menu.m_open)
         {
             return 0;
         }
 
-        if (m_editCapture)
+        if (m_roiInput.m_captured)
         {
             return 0;
         }
@@ -949,7 +937,7 @@ namespace D3D11ImageView
             UpdateInspector(inside ? TrackPointer(cursor) : Point2D{ -1, -1 });
         }
 
-        if (m_menuOpen)
+        if (m_menu.m_open)
         {
             HandleMenuKey(wParam);
 
@@ -964,14 +952,14 @@ namespace D3D11ImageView
 
                 if (m_viewState == ViewState::Running)
                 {
-                    m_lastFileResult = result;
+                    m_fileUI.m_lastResult = result;
                 }
             }
 
             return 0;
         }
 
-        if (m_panning && wParam == VK_ESCAPE)
+        if (m_pan.IsActive() && wParam == VK_ESCAPE)
         {
             CancelInteraction();
 
@@ -985,7 +973,7 @@ namespace D3D11ImageView
 
 		HRESULT result = S_OK;
 
-        if (m_editMode != ROIEditMode::Select && !(lParam & (static_cast<LPARAM>(1) << 30)))
+        if (m_roiInput.m_mode != ROIEditMode::Select && !(lParam & (static_cast<LPARAM>(1) << 30)))
         {
             if (wParam == VK_ESCAPE || wParam == VK_DELETE)
             {
@@ -1052,7 +1040,7 @@ namespace D3D11ImageView
     {
         if (wParam == FileTimer)
         {
-            return FinishFile(m_fileSerial);
+            return FinishFile(m_fileUI.m_serial);
         }
 
         if (wParam != InspectorTimer)

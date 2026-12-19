@@ -40,12 +40,12 @@ namespace D3D11ImageView
 
     bool ImageView_Impl::IsFileOperationRunning() const noexcept
     {
-        return m_dialogOpen || m_file.m_thread.joinable();
+        return m_fileUI.m_dialogOpen || m_file.m_thread.joinable();
     }
 
     HRESULT ImageView_Impl::GetLastFileResult() const noexcept
     {
-        return IsFileOperationRunning() ? E_PENDING : m_lastFileResult;
+        return IsFileOperationRunning() ? E_PENDING : m_fileUI.m_lastResult;
     }
 
     HRESULT ImageView_Impl::SetImageDecodeLimit(std::uint64_t bytes)
@@ -67,7 +67,7 @@ namespace D3D11ImageView
             return E_INVALIDARG;
         }
 
-        m_decodeLimit = bytes;
+        m_settings.m_decodeLimit = bytes;
 
         return S_OK;
     }
@@ -86,8 +86,8 @@ namespace D3D11ImageView
             return HRESULT_FROM_WIN32(ERROR_BUSY);
         }
 
-        m_fileCallback = callback;
-        m_fileUserData = userData;
+        m_fileUI.m_callback = callback;
+        m_fileUI.m_userData = userData;
 
         return S_OK;
     }
@@ -132,12 +132,12 @@ namespace D3D11ImageView
 
         m_file.m_type = operation;
         m_file.m_completed.store(false);
-        ++m_fileSerial;
+        ++m_fileUI.m_serial;
 
         try
         {
             m_file.m_thread = std::jthread(
-                [&job = m_file, window = m_window, serial = m_fileSerial, limit = m_decodeLimit,
+                [&job = m_file, window = m_window, serial = m_fileUI.m_serial, limit = m_settings.m_decodeLimit,
                     file = std::filesystem::absolute(path), original = std::move(original)](std::stop_token stop)
                 {
                     try
@@ -201,7 +201,7 @@ namespace D3D11ImageView
     LRESULT ImageView_Impl::FinishFile(UINT_PTR serial)
     {
         // 이전 작업의 지연 메시지와 동기 대기 중 재진입을 거른다.
-        if (serial != m_fileSerial ||
+        if (serial != m_fileUI.m_serial ||
             m_lifecycleBusy || 
             !m_file.m_thread.joinable() ||
             !m_file.m_completed.load())
@@ -242,11 +242,11 @@ namespace D3D11ImageView
 
         m_file.m_thread.join();
         m_file.m_decoded = {};
-        m_lastFileResult = result;
+        m_fileUI.m_lastResult = result;
 
-        if (m_fileCallback)
+        if (m_fileUI.m_callback)
         {
-            m_fileCallback(m_fileUserData, operation, result);
+            m_fileUI.m_callback(m_fileUI.m_userData, operation, result);
         }
 
         return 0;
@@ -266,9 +266,9 @@ namespace D3D11ImageView
         }
 
         m_file.m_decoded = {};
-        m_lastFileResult = S_FALSE;
-        m_fileCallback = nullptr;
-        m_fileUserData = nullptr;
+        m_fileUI.m_lastResult = S_FALSE;
+        m_fileUI.m_callback = nullptr;
+        m_fileUI.m_userData = nullptr;
     }
 
     HRESULT ImageView_Impl::ShowOpenImageDialog()
@@ -370,9 +370,9 @@ namespace D3D11ImageView
         }
 
         PWSTR name = nullptr;
-        m_dialogOpen = true;
+        m_fileUI.m_dialogOpen = true;
         const HRESULT selected = SelectImagePath(GetAncestor(m_window, GA_ROOT), operation, name);
-        m_dialogOpen = false;
+        m_fileUI.m_dialogOpen = false;
         std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(name, CoTaskMemFree);
 
         if (m_viewState != ViewState::Running)

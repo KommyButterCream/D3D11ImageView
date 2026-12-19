@@ -29,7 +29,7 @@ namespace D3D11ImageView
             return threadResult;
         }
 
-        if (m_window || m_dialogOpen || m_lifecycleBusy || m_viewState == ViewState::Closing)
+        if (m_window || m_fileUI.m_dialogOpen || m_lifecycleBusy || m_viewState == ViewState::Closing)
         {
             return E_UNEXPECTED;
         }
@@ -60,18 +60,11 @@ namespace D3D11ImageView
         // 인스턴스별 클래스로 등록해 DLL 언로드 전에 확실히 해제할 수 있게 한다.
         std::swprintf(m_className, 96, L"D3D11ImageView.ImageView.%p", static_cast<void*>(this));
 
-        m_editMode = ROIEditMode::Select;
-        m_editCapture = false;
-        m_inspectorPoint = { -1, -1 };
-        m_crosshairEnabled = false;
-        m_crosshairColor = DefaultCrosshairColor;
-        m_crosshairPoint = { -1, -1 };
-        m_menuLayout = {};
-        m_menuEnabled = true;
-        m_menuCallback = nullptr;
-        m_menuUserData = nullptr;
-        m_menuOpen = false;
-        m_dragStarted = false;
+        // 창 단위 입력만 초기화한다. 뷰어 설정과 세대 번호는 재생성 후에도 유지한다.
+        m_roiInput = {};
+        m_pointer = {};
+        m_menu = {};
+        m_pan.Reset();
 
         WNDCLASSEXW description{};
         description.style = CS_DBLCLKS;
@@ -232,8 +225,8 @@ namespace D3D11ImageView
 
     void ImageView_Impl::FinishWindowCleanup() noexcept
     {
-        m_menuOpen = false;
-        m_editCapture = false;
+        m_menu.SetOpen(false);
+        m_roiInput.m_captured = false;
         StopPan();
         StopFile();
         StopRenderThread();
@@ -242,7 +235,7 @@ namespace D3D11ImageView
 
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
-            ResetTexturePoolLocked();
+            m_pool = {};
         }
 
         const HRESULT asyncResult = m_asyncResult.load();

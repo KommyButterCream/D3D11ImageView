@@ -124,8 +124,11 @@ namespace D3D11ImageView::UI
         {
             const auto& bounds = m_entries[i].m_bounds;
 
-            if (m_entries[i].Selectable() && x >= bounds.left && x < bounds.right &&
-                y >= bounds.top && y < bounds.bottom)
+            if (m_entries[i].Selectable() &&
+                x >= bounds.left && 
+                x < bounds.right &&
+                y >= bounds.top && 
+                y < bounds.bottom)
             {
                 return i;
             }

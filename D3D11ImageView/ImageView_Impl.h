@@ -370,6 +370,8 @@ namespace D3D11ImageView
         HRESULT CheckThread() const noexcept;
         HRESULT CheckReady() const noexcept;
         void RecordError(HRESULT result) noexcept;
+        bool TryHandleCommandError(const RenderCommand& command, HRESULT result) noexcept;
+        void RecordRenderFailure(HRESULT result) noexcept;
 
         // --- 공유 풀 등록 · 프레임 접수 검사 --- //
         static HRESULT CreateTexturePoolRegistration(
@@ -378,7 +380,7 @@ namespace D3D11ImageView
             FrameReturnedCallback onFrameReturned,
             std::unique_ptr<TexturePoolRegistration>& registration) noexcept;
 
-        // UI 스레드에서 CheckReady 성공 후, m_commandMutex를 잡은 상태로 호출한다.
+        // 제출 스레드에서 m_commandMutex를 잡은 상태로 호출한다.
         HRESULT ValidateTextureFrameLocked(const SharedFrameId& frame) const noexcept;
 
         // --- 공유 프레임 반환 · 취소 (렌더 스레드) --- //
@@ -392,7 +394,6 @@ namespace D3D11ImageView
         void CompleteTextureFrame(RenderCommand& command, const FrameReturnInfo& info) noexcept;
 
         // --- 명령 큐 · 동기 완료 --- //
-        HRESULT PostRenderCommand(RenderCommand command) noexcept;
         enum class MergeKey : std::size_t
         {
             Inspector,
@@ -404,6 +405,7 @@ namespace D3D11ImageView
             None
         };
 
+        HRESULT PostRenderCommand(RenderCommand command) noexcept;
         static MergeKey GetMergeKey(RenderCommand& command) noexcept;
         bool TryMergePendingCommandLocked(MergeKey key, RenderCommand& command) noexcept;
         void RecordMergeIndexLocked(MergeKey key) noexcept;
@@ -412,7 +414,6 @@ namespace D3D11ImageView
         HRESULT SubmitSynchronousCommand(RenderCommand& command, std::shared_ptr<RenderCommandCompletion>& completion) noexcept;
         HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr, SharedImage* original = nullptr) noexcept;
         HRESULT PostPoolCommandAndWait(RenderCommand command) noexcept;
-        void ResetTexturePoolLocked() noexcept;
         HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;
         void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
 
@@ -443,7 +444,7 @@ namespace D3D11ImageView
         void CancelInteraction() noexcept;
         void UpdatePan(POINT current);
 
-        // --- 메뉴 입력 --- //
+        // --- 이미지 파일 --- //
         static constexpr UINT FileCompleted = WM_APP + 0x146;
         static constexpr UINT_PTR FileTimer = 0x4946;
         HRESULT StartFile(ImageFileOperation operation, const wchar_t* path);
@@ -451,8 +452,10 @@ namespace D3D11ImageView
         LRESULT FinishFile(UINT_PTR serial);
         void StopFile() noexcept;
 
+        // --- 포인터 표시 · 컨텍스트 메뉴 --- //
         Point2D TrackPointer(POINT cursor) const noexcept;
         void UpdateInspector(Point2D point);
+        void UpdateCrosshair(Point2D point);
         HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
         void CloseMenu(bool activate = false);
@@ -477,14 +480,11 @@ namespace D3D11ImageView
         LRESULT OnSize();
         LRESULT OnDpiChangedAfterParent();
         LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
-        ROIEditMode m_editMode = ROIEditMode::Select;
-        bool m_editCapture = false;
         LRESULT OnEditMouse(EditAction action, LPARAM lParam);
         void ReleaseEditCapture() noexcept;
         LRESULT OnLButtonDown(LPARAM lParam, bool doubleClick = false);
         LRESULT OnLButtonUp(LPARAM lParam);
         LRESULT OnMButtonDown(WPARAM wParam, LPARAM lParam);
-        void UpdateCrosshair(Point2D point);
         LRESULT OnMouseLeave();
         LRESULT OnRButtonDown(LPARAM lParam);
         LRESULT OnMouseMove(WPARAM wParam, LPARAM lParam);
@@ -499,6 +499,7 @@ namespace D3D11ImageView
         LRESULT OnTimer(WPARAM wParam, LPARAM lParam);
         LRESULT OnEraseBkgnd();
         LRESULT OnDestroy();
+
     private:
         // --- 렌더 엔진 --- //
         Engine m_engine;
@@ -526,38 +527,89 @@ namespace D3D11ImageView
             std::jthread m_thread;
         };
 
+        // 파일 작업자와 공유하는 작업 데이터와 UI에서만 변경하는 상태를 분리한다.
+        struct FileUIState
+        {
+            bool m_dialogOpen = false;
+            UINT_PTR m_serial = 0;
+            HRESULT m_lastResult = S_FALSE;
+            ImageFileCallback m_callback = nullptr;
+            void* m_userData = nullptr;
+        };
+
         FileOperation m_file;
-        bool m_dialogOpen = false;
-        UINT_PTR m_fileSerial = 0;
-        std::uint64_t m_decodeLimit = 4ull * 1024 * 1024 * 1024;
-        HRESULT m_lastFileResult = S_FALSE;
-        ImageFileCallback m_fileCallback = nullptr;
-        void* m_fileUserData = nullptr;
+        FileUIState m_fileUI;
 
-        // --- 메뉴 입력 --- //
-        Point2D m_inspectorPoint{ -1, -1 };
-        static constexpr D2D1_COLOR_F DefaultCrosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
-        D2D1_COLOR_F m_crosshairColor = DefaultCrosshairColor;
-        bool m_crosshairEnabled = false;
-        Point2D m_crosshairPoint{ -1, -1 };
+        // --- 창 단위 입력 상태 (UI 스레드) --- //
+        struct PanInput
+        {
+            enum class State { Idle, Pressed, Dragging };
 
-        UI::MenuLayout m_menuLayout;
-        bool m_menuEnabled = true;
-        ContextMenuCallback m_menuCallback = nullptr;
-        void* m_menuUserData = nullptr;
-        bool m_menuOpen = false;
-        int m_menuHover = -1;
-        int m_menuPressed = -1;
+            State m_state = State::Idle;
+            POINT m_lastPosition{};
+            PanVelocity m_velocity;
 
-        // --- 입력 · 애니메이션 설정 --- //
-        bool m_dragStarted = false;
-        bool m_panning = false;
-        POINT m_lastMousePosition{};
-        PanVelocity m_panVelocity;
-        // 창 재생성 시에도 유지할 설정이다.
-        std::optional<std::uint64_t> m_cpuLodBudget;
-        bool m_zoomAnimationEnabled = true;
-        bool m_panInertiaEnabled = true;
+            [[nodiscard]] bool IsActive() const noexcept
+            {
+                return m_state != State::Idle;
+            }
+
+            void Reset() noexcept
+            {
+                m_state = State::Idle;
+                m_lastPosition = {};
+                m_velocity.Reset();
+            }
+        };
+
+        struct ROIInputState
+        {
+            ROIEditMode m_mode = ROIEditMode::Select;
+            bool m_captured = false;
+        };
+
+        struct PointerOverlay
+        {
+            Point2D m_inspectorPoint{ -1, -1 };
+            Point2D m_crosshairPoint{ -1, -1 };
+            D2D1_COLOR_F m_crosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
+            bool m_crosshairEnabled = false;
+        };
+
+        struct MenuState
+        {
+            UI::MenuLayout m_layout;
+            bool m_enabled = true;
+            ContextMenuCallback m_callback = nullptr;
+            void* m_userData = nullptr;
+            bool m_open = false;
+            int m_hover = -1;
+            int m_pressed = -1;
+
+            // 열고 닫을 때 항목과 콜백은 유지하고 이번 조작에만 쓰는 값을 지운다.
+            void SetOpen(bool open) noexcept
+            {
+                m_open = open;
+                m_hover = -1;
+                m_pressed = -1;
+            }
+        };
+
+        PanInput m_pan;
+        ROIInputState m_roiInput;
+        PointerOverlay m_pointer;
+        MenuState m_menu;
+
+        // --- 창을 다시 만들어도 유지하는 설정 --- //
+        struct ViewSettings
+        {
+            std::uint64_t m_decodeLimit = 4ull * 1024 * 1024 * 1024;
+            std::optional<std::uint64_t> m_cpuLodBudget;
+            bool m_zoomAnimationEnabled = true;
+            bool m_panInertiaEnabled = true;
+        };
+
+        ViewSettings m_settings;
 
         // --- 명령 큐 · 공유 접수 상태의 잠금 --- //
         // 큐와 슬롯 접수·반환 기록을 짧게 보호한다.
@@ -566,41 +618,38 @@ namespace D3D11ImageView
         // 0은 미등록, 나머지는 생산자 큐의 인덱스 + 1이다. 벡터 재할당에도 유효하다.
         std::array<std::size_t, static_cast<std::size_t>(MergeKey::None)> m_mergeIndices{};
 
-        // --- 공유 풀 · 슬롯 접수 상태 --- //
+        bool m_acceptingCommands = false;
+        DWORD m_renderThreadId = 0; // 렌더 스레드의 동기 명령 재진입을 막는다.
+
+        // --- 공유 풀 접수 상태 (m_commandMutex로 보호) --- //
         struct SlotState
         {
             std::uint64_t m_pendingSequence = 0;
             HRESULT m_error = S_OK;
         };
 
-        std::vector<SlotState> m_slotStates;
-        HRESULT m_poolSyncError = S_OK;
-        // 거절된 제출은 반영하지 않는다. m_commandMutex로 보호한다.
-        std::uint64_t m_lastSubmittedSequence = 0;
-        // 같은 객체에서는 발급 번호를 재사용하지 않는다.
-        std::uint64_t m_lastPoolGeneration = 0;
-        // 풀 세대와 반환 정보는 m_commandMutex로 함께 보호한다.
-        std::uint64_t m_activePoolGeneration = 0;
+        struct TexturePoolState
+        {
+            std::vector<SlotState> m_slots;
+            HRESULT m_syncError = S_OK;
+            std::uint64_t m_lastSubmittedSequence = 0;
+            std::uint64_t m_generation = 0;
 
-        // 렌더 명령을 접수할 수 있는 상태인지 확인
-        bool m_acceptingCommands = false;
-        // 공유 풀 등록 또는 해제 진행 여부
+            // 제출 명령에 복사한다. userData의 수명은 사용자가 관리한다.
+            FrameReturnedCallback m_callback = nullptr;
+            void* m_userData = nullptr;
+        };
+
+        TexturePoolState m_pool;
+        // 등록·해제 중인 호출과 마지막 발급 번호는 활성 풀을 초기화해도 유지한다.
         bool m_poolChanging = false;
-        // 렌더 스레드에서 동기 명령 호출 방지
-        DWORD m_renderThreadId = 0;
-
-        // --- 공유 풀 콜백 --- //
-        // 제출 명령에 복사한다. userData의 수명은 사용자가 소유한다.
-        FrameReturnedCallback m_frameReturnedCallback = nullptr;
-        void* m_frameReturnedUserData = nullptr;
+        std::uint64_t m_lastPoolGeneration = 0;
 
         // --- 스레드 · 작업 알림 · 비동기 오류 --- //
         // 렌더 스레드 시작 전 등록하고 join 이후에만 해제한다.
         RenderErrorCallback m_renderErrorCallback = nullptr;
         void* m_renderErrorUserData = nullptr;
 
-        bool TryHandleCommandError(const RenderCommand& command, HRESULT result) noexcept;
-        void RecordRenderFailure(HRESULT result) noexcept;
         std::atomic<bool> m_renderActive{ false };
         std::atomic<HRESULT> m_asyncResult{ S_OK };
         std::atomic<HRESULT> m_lastCommandError{ S_OK };
