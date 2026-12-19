@@ -9,6 +9,7 @@
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
+#include "CameraAnimation.h"
 #include "Layer.h"
 #include "TexturePoolTypes.h"
 #include "ROITypes.h"
@@ -132,7 +133,6 @@ namespace D3D11ImageView
     private:
         [[nodiscard]] bool HasImage() const noexcept;
 
-        bool UpdateCamera(double deltaSeconds) noexcept;
         void UpdateCameraForImage(bool fitToView) noexcept;
 
         HRESULT UploadImage(
@@ -141,33 +141,6 @@ namespace D3D11ImageView
             UINT stride,
             std::span<const std::uint8_t> pixels, 
             DXGI_FORMAT format);
-
-
-    private:
-        struct ZoomAnimation
-        {
-            bool m_active = false;
-            Point2D m_viewPoint{};
-
-            double m_startZoom = 1.0;
-            double m_targetZoom = 1.0;
-
-            double m_elapsedSeconds = 0.0;
-            double m_durationSeconds = 0.22;
-        };
-
-        struct PanInertia
-        {
-            bool m_active = false;
-
-            // 뷰 좌표 기준 픽셀/초 단위 속도다.
-            Point2D m_velocity{};
-        };
-
-        static constexpr double PanStartSpeed = 30.0; // 이 속도보다 느리면 관성을 시작하지 않음
-        static constexpr double PanStopSpeed = 5.0; // 	이 속도까지 감속하면 정지
-        static constexpr double PanMaxSpeed = 4000.0; // 과도하게 큰 측정 속도를 제한
-        static constexpr double PanDecayRate = 8.0; // 	클수록 빠르게 감속. 단위는 1/초
 
     private:
         HANDLE m_frameLatencyWaitableObject = nullptr;
@@ -197,12 +170,7 @@ namespace D3D11ImageView
         UILayer* m_uiLayer = nullptr;
 
         Camera m_camera;
-        ZoomAnimation m_zoomAnimation;
-        PanInertia m_panInertia;
-
-        // 사용자 설정은 애니메이션 중단이나 Shutdown으로 초기화하지 않는다.
-        bool m_zoomAnimationEnabled = true;
-        bool m_panInertiaEnabled = true;
+        CameraAnimation m_cameraAnimation;
 
         // true이면 창 크기 변경 시 이미지 전체를 다시 맞춘다.
         bool m_fitToView = true;

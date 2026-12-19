@@ -162,6 +162,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="CameraAnimation.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
     <ClCompile Include="ROI.cpp" />
@@ -178,6 +179,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Camera.h" />
+    <ClInclude Include="CameraAnimation.h" />
     <ClInclude Include="Engine.h" />
     <ClInclude Include="FrameContext.h" />
     <ClInclude Include="ImageLayer.h" />

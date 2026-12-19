@@ -12,8 +12,7 @@
 #include <cstdint>   // for std::uint8_t, std::uint64_t
 #include <optional> // for std::optional
 #include <span>      // for std::span
-#include <algorithm> // for std::min
-#include <cmath>     // for std::isfinite, std::lerp, std::hypot, std::exp, std::expm1, std::log
+#include <cmath>     // for std::isfinite
 
 #pragma comment(lib, "D3D11.lib")
 #pragma comment(lib, "D2D1.lib")
@@ -660,104 +659,10 @@ namespace D3D11ImageView
     bool Engine::Update(double deltaSeconds) noexcept
     {
         // 두 애니메이션 모두 갱신한 뒤 다음 프레임이 필요한지 판단한다.
-        const bool camera = UpdateCamera(deltaSeconds);
+        const bool camera = m_cameraAnimation.Update(m_camera, deltaSeconds);
         const bool ui = m_uiLayer && m_uiLayer->IsVisible() && m_uiLayer->Update(deltaSeconds);
 
         return camera || ui;
-    }
-
-    bool Engine::UpdateCamera(double deltaSeconds) noexcept
-    {
-        // false: 이번 프레임 이후 자동으로 계속 그릴 필요가 없음.
-        // true : 애니메이션이 진행 중이므로 다음 프레임도 필요함.
-
-        if (!m_zoomAnimation.m_active && !m_panInertia.m_active)
-        {
-            return false;
-        }
-
-        if (!std::isfinite(deltaSeconds) || deltaSeconds <= 0.0)
-        {
-            return true;
-        }
-
-        if (m_panInertia.m_active)
-        {
-            // 마우스 Pan 관성 적용
-            auto& inertia = m_panInertia;
-
-            // std::hypot : √(x² + y²)
-            const double speed = std::hypot(inertia.m_velocity.m_x, inertia.m_velocity.m_y);
-
-            if (speed <= PanStopSpeed)
-            {
-                // 계산된 속력이 정지 기준 이하로 떨어지면 더 이상 관성 처리를 하지 않는다.
-                m_panInertia = PanInertia{};
-                return false;
-            }
-
-            // 이번 프레임 중 정지 속도에 도달한다면 그 시점까지만 이동한다.
-            // 정지 기준에 도달하기까지 남은 시간 계산
-            const double secondsUntilStop = std::log(speed / PanStopSpeed) / PanDecayRate;
-            const double stepSeconds = (std::min)(deltaSeconds, secondsUntilStop);
-            const double decay = std::exp(-PanDecayRate * stepSeconds);
-
-            // 감속하는 동안의 이동 거리를 시간 구간 전체에 대해 계산한다.
-            const double distanceFactor = -std::expm1(-PanDecayRate * stepSeconds) / PanDecayRate;
-
-            // 이동량 계산
-            const Point2D viewDelta
-            {
-                inertia.m_velocity.m_x * distanceFactor,
-                inertia.m_velocity.m_y * distanceFactor
-            };
-
-            // 계산한 이동량을 카메라에 적용
-            if (!m_camera.PanBy(viewDelta))
-            {
-                m_panInertia = PanInertia{};
-                return false;
-            }
-
-            // 다음 프레임에서 사용할 속도 저장
-            inertia.m_velocity.m_x *= decay;
-            inertia.m_velocity.m_y *= decay;
-
-            if (deltaSeconds >= secondsUntilStop)
-            {
-                // 관성이 종료되어 추가 애니메이션 프레임 불필요
-                m_panInertia = PanInertia{};
-                return false;
-            }
-
-            // 관성이 진행 중이므로 다음 프레임 필요
-            return true;
-        }
-
-        auto& animation = m_zoomAnimation;
-
-        animation.m_elapsedSeconds = (std::min)(animation.m_elapsedSeconds + deltaSeconds, animation.m_durationSeconds);
-
-        const double progress = animation.m_elapsedSeconds / animation.m_durationSeconds;
-
-        // 입력에 즉시 반응하고 목표에 가까워질수록 부드럽게 감속한다.
-        const double remaining = 1.0 - progress;
-        const double easedProgress = 1.0 - remaining * remaining;
-
-        const bool completed = animation.m_elapsedSeconds >= animation.m_durationSeconds;
-
-        const double zoom = completed ? animation.m_targetZoom
-            : std::lerp(animation.m_startZoom, animation.m_targetZoom, easedProgress);
-
-        m_camera.SetZoomAt(animation.m_viewPoint, zoom);
-
-        if (completed)
-        {
-            StopAnimation();
-            return false;
-        }
-
-        return true;
     }
 
     HRESULT Engine::Render()
@@ -1234,59 +1139,10 @@ namespace D3D11ImageView
 
     bool Engine::ZoomAt(Point2D viewPoint, double factor) noexcept
     {
-        if (!HasImage() ||
-            !std::isfinite(viewPoint.m_x) ||
-            !std::isfinite(viewPoint.m_y) ||
-            !std::isfinite(factor) ||
-            factor <= 0.0 ||
-            factor == 1.0)
+        if (!HasImage() || !m_cameraAnimation.StartZoom(m_camera, viewPoint, factor))
         {
             return false;
         }
-
-        // 연속 입력은 화면의 현재 배율이 아니라 기존 목표에 누적한다.
-        const double baseZoom = m_zoomAnimation.m_active ? m_zoomAnimation.m_targetZoom : m_camera.GetZoom();
-
-        const double requestedZoom = baseZoom * factor;
-
-        if (!std::isfinite(requestedZoom) || requestedZoom <= 0.0)
-        {
-            return false;
-        }
-
-        // 휠 줌과 팬 관성이 동시에 카메라를 변경하지 않도록 한다.
-        m_panInertia = PanInertia{};
-
-        if (!m_zoomAnimationEnabled)
-        {
-            m_zoomAnimation = ZoomAnimation{};
-            if (!m_camera.ZoomAt(viewPoint, factor))
-            {
-                return false;
-            }
-            m_fitToView = false;
-            return true;
-        }
-
-        // Camera의 기존 제한 로직으로 목표 배율을 계산한다.
-        Camera targetCamera = m_camera;
-        targetCamera.SetZoomAt(viewPoint, requestedZoom);
-
-        const double targetZoom = targetCamera.GetZoom();
-        const double currentZoom = m_camera.GetZoom();
-
-        if (targetZoom == currentZoom)
-        {
-            const bool wasActive = m_zoomAnimation.m_active;
-            StopAnimation();
-            return wasActive;
-        }
-
-        m_zoomAnimation.m_active = true;
-        m_zoomAnimation.m_viewPoint = viewPoint;
-        m_zoomAnimation.m_startZoom = currentZoom;
-        m_zoomAnimation.m_targetZoom = targetZoom;
-        m_zoomAnimation.m_elapsedSeconds = 0.0;
 
         // 수동으로 배율을 변경한 뒤에는 창 크기가 바뀌어도 자동 맞춤하지 않는다.
         m_fitToView = false;
@@ -1311,40 +1167,11 @@ namespace D3D11ImageView
 
     bool Engine::StartPanInertia(Point2D velocity) noexcept
     {
-        if (!m_panInertiaEnabled || !HasImage() ||
-            !std::isfinite(velocity.m_x) ||
-            !std::isfinite(velocity.m_y))
+        if (!HasImage() || !m_cameraAnimation.StartPanInertia(velocity))
         {
             return false;
         }
 
-        // std::hypot : √(x² + y²)
-        const double speed = std::hypot(velocity.m_x, velocity.m_y);
-
-        if (!std::isfinite(speed))
-        {
-            return false;
-        }
-
-        StopAnimation();
-
-        if (speed < PanStartSpeed)
-        {
-            // 속도가 느리면 관성을 시작하지 않음
-            return false;
-        }
-
-        if (speed > PanMaxSpeed)
-        {
-            // 지나치게 빠른 속도는 제한
-            // 이동 방향을 유지하면서 속도의 크기만 제한한다.
-            const double scale = PanMaxSpeed / speed;
-            velocity.m_x *= scale;
-            velocity.m_y *= scale;
-        }
-
-        m_panInertia.m_active = true;
-        m_panInertia.m_velocity = velocity;
         m_fitToView = false;
 
         return true;
@@ -1352,28 +1179,17 @@ namespace D3D11ImageView
 
     void Engine::StopAnimation() noexcept
     {
-        // 목표 배율로 이동하지 않고 현재 화면 상태에서 멈춘다.
-        m_zoomAnimation = ZoomAnimation{};
-        m_panInertia = PanInertia{};
+        m_cameraAnimation.Stop();
     }
 
     void Engine::SetZoomAnimationEnabled(bool enabled) noexcept
     {
-        m_zoomAnimationEnabled = enabled;
-        if (!enabled)
-        {
-            // 목표로 이동하지 않고 현재 배율에서 중단한다.
-            m_zoomAnimation = ZoomAnimation{};
-        }
+        m_cameraAnimation.SetZoomEnabled(enabled);
     }
 
     void Engine::SetPanInertiaEnabled(bool enabled) noexcept
     {
-        m_panInertiaEnabled = enabled;
-        if (!enabled)
-        {
-            m_panInertia = PanInertia{};
-        }
+        m_cameraAnimation.SetInertiaEnabled(enabled);
     }
 
     bool Engine::HasImage() const noexcept

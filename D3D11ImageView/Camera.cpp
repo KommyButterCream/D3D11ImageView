@@ -17,10 +17,20 @@ namespace D3D11ImageView
 		m_imageHeight = static_cast<double>(height);
 	}
 
+	bool Camera::HasValidSize() const noexcept
+	{
+		return m_imageWidth > 0.0 && m_imageHeight > 0.0 &&
+			m_viewWidth > 0.0 && m_viewHeight > 0.0;
+	}
+
+	double Camera::ClampZoom(double zoom) noexcept
+	{
+		return std::clamp(zoom, MinZoom, MaxZoom);
+	}
+
 	bool Camera::Fit() noexcept
 	{
-		if (m_imageWidth <= 0.0 || m_imageHeight <= 0.0 ||
-			m_viewWidth <= 0.0 || m_viewHeight <= 0.0)
+		if (!HasValidSize())
 		{
 			return false;
 		}
@@ -37,8 +47,7 @@ namespace D3D11ImageView
 
 	bool Camera::ActualSize() noexcept
 	{
-		if (m_imageWidth <= 0.0 || m_imageHeight <= 0.0 ||
-			m_viewWidth <= 0.0 || m_viewHeight <= 0.0)
+		if (!HasValidSize())
 		{
 			return false;
 		}
@@ -50,20 +59,9 @@ namespace D3D11ImageView
 		return true;
 	}
 
-	bool Camera::ZoomAt(Point2D viewPoint, double factor) noexcept
-	{
-		if (!std::isfinite(factor) || factor <= 0.0 || factor == 1.0)
-		{
-			return false;
-		}
-
-		return SetZoomAt(viewPoint, m_zoom * factor);
-	}
-
 	bool Camera::SetZoomAt(Point2D viewPoint, double zoom) noexcept
 	{
-		if (m_imageWidth <= 0.0 || m_imageHeight <= 0.0 ||
-			m_viewWidth <= 0.0 || m_viewHeight <= 0.0)
+		if (!HasValidSize())
 		{
 			return false;
 		}
@@ -76,7 +74,7 @@ namespace D3D11ImageView
 			return false;
 		}
 
-		const double nextZoom = std::clamp(zoom, MinZoom, MaxZoom);
+		const double nextZoom = ClampZoom(zoom);
 
 		if (nextZoom == m_zoom)
 		{
@@ -99,8 +97,7 @@ namespace D3D11ImageView
 
 	bool Camera::PanBy(Point2D viewDelta) noexcept
 	{
-		if (m_imageWidth <= 0.0 || m_imageHeight <= 0.0 ||
-			m_viewWidth <= 0.0 || m_viewHeight <= 0.0)
+		if (!HasValidSize())
 		{
 			return false;
 		}

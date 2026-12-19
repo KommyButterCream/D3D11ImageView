@@ -50,8 +50,9 @@ namespace D3D11ImageView
 		}
 
 	private:
-		// 카메라 상태 변경은 렌더 스레드의 Engine만 수행한다.
+		// 렌더 스레드에서 Engine과 그 애니메이션만 상태를 변경한다.
 		friend class Engine;
+		friend class CameraAnimation;
 
 		bool IsViewSize(std::uint32_t width, std::uint32_t height) const noexcept
 		{
@@ -61,9 +62,11 @@ namespace D3D11ImageView
 		void SetViewSize(std::uint32_t width, std::uint32_t height) noexcept;
 		void SetImageSize(std::uint32_t width, std::uint32_t height) noexcept;
 
+		bool HasValidSize() const noexcept;
+		static double ClampZoom(double zoom) noexcept;
+
 		bool Fit() noexcept;
 		bool ActualSize() noexcept;
-		bool ZoomAt(Point2D viewPoint, double factor) noexcept;
 		bool SetZoomAt(Point2D viewPoint, double zoom) noexcept;
 		bool PanBy(Point2D viewDelta) noexcept;
 
