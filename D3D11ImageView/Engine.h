@@ -9,12 +9,11 @@
 #include "ROITypes.h"
 #include "TexturePoolTypes.h"
 
+#include "../../D3D11Engine/Render/D3D11RenderEngine.h"
+
 // --- Windows · Direct3D --- //
-#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11RenderTargetView, DXGI_FORMAT, HRESULT, UINT
-#include <dxgi1_3.h> // for IDXGISwapChain2
-#include <d2d1_1.h> // for ID2D1Factory1, ID2D1Device, ID2D1DeviceContext, ID2D1Bitmap1
-#include <dwrite.h> // for IDWriteFactory
-#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+#include <d2d1.h> // for D2D1_COLOR_F
+#include <d3d11.h> // for ID3D11Device, ID3D11Texture2D, HRESULT, HWND, HANDLE, UINT, UINT64
 
 // --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint64_t
@@ -138,29 +137,18 @@ namespace D3D11ImageView
 		// --- 프레임 대기 --- //
 		HANDLE GetFrameLatencyWaitableObject() const noexcept
 		{
-			return m_frameLatencyWaitableObject;
+			return m_renderEngine.GetFrameLatencyWaitableObject();
 		}
 
 	private:
+		[[nodiscard]] HRESULT InitializeLayers(ID3D11Device& device);
 		[[nodiscard]] bool HasImage() const noexcept;
 
 		void UpdateCameraForImage(bool fitToView) noexcept;
 
 	private:
-		// --- 프레임 대기 · 렌더링 자원 --- //
-		HANDLE m_frameLatencyWaitableObject = nullptr;
-
-		Microsoft::WRL::ComPtr<ID3D11Device> m_device;
-		Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
-		Microsoft::WRL::ComPtr<IDXGISwapChain2> m_swapChain;
-		Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_renderTargetView;
-
-		Microsoft::WRL::ComPtr<ID2D1Factory1> m_d2dFactory;
-		Microsoft::WRL::ComPtr<ID2D1Device> m_d2dDevice;
-		Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dContext;
-		Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_d2dTargetBitmap;
-
-		Microsoft::WRL::ComPtr<IDWriteFactory> m_writeFactory;
+		// 레이어가 참조하는 장치를 레이어보다 먼저 생성하고 나중에 해제한다.
+		D3D11Engine::D3D11RenderEngine m_renderEngine;
 
 		// --- 레이어 소유권 --- //
 		// 목록이 레이어 객체를 소유하며 저장 순서대로 렌더링한다.
