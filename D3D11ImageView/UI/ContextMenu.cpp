@@ -471,6 +471,41 @@ namespace D3D11ImageView::UI
             line(17, 13, 17, 21);
             break;
 
+        case Command::ZoomIn:
+        case Command::ZoomOut:
+            context.DrawEllipse(D2D1::Ellipse(point(10, 10), 7 * unit, 7 * unit), m_brush.Get(), 1.55f * unit);
+            line(15, 15, 21, 21);
+            line(6.5f, 10, 13.5f, 10);
+            if (command == Command::ZoomIn)
+            {
+                line(10, 6.5f, 10, 13.5f);
+            }
+            break;
+
+        case Command::ActualSize:
+            line(3, 9, 6, 6);
+            line(6, 6, 6, 18);
+            line(3, 18, 9, 18);
+            context.FillEllipse(D2D1::Ellipse(point(12, 10), unit, unit), m_brush.Get());
+            context.FillEllipse(D2D1::Ellipse(point(12, 15), unit, unit), m_brush.Get());
+            line(15, 9, 18, 6);
+            line(18, 6, 18, 18);
+            line(15, 18, 21, 18);
+            break;
+
+        case Command::FitImage:
+            line(3, 9, 3, 4);
+            line(3, 4, 8, 4);
+            line(16, 4, 21, 4);
+            line(21, 4, 21, 9);
+            line(3, 15, 3, 20);
+            line(3, 20, 8, 20);
+            line(16, 20, 21, 20);
+            line(21, 20, 21, 15);
+            context.DrawRectangle(D2D1::RectF(x + 7 * unit, y + 8 * unit, x + 17 * unit, y + 16 * unit),
+                m_brush.Get(), 1.55f * unit);
+            break;
+
         case Command::Crosshair:
             context.DrawEllipse(D2D1::Ellipse(point(12, 12), 8 * unit, 8 * unit), m_brush.Get(), 1.55f * unit);
             line(12, 1, 12, 7);

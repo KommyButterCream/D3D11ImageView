@@ -458,7 +458,9 @@ namespace D3D11ImageView
         void UpdateCrosshair(Point2D point);
         HRESULT PostCrosshair(Point2D point, D2D1_COLOR_F color);
         void OpenMenu(POINT point);
-        void CloseMenu(bool activate = false);
+        void CloseMenu();
+        void ActivateMenuItem();
+        void ExecuteMenuCommand(UI::Command command, Point2D anchor);
         void PostMenu(UI::MenuAction action, int index = -1, Point2D point = {});
         static Point2D MenuPoint(LPARAM location) noexcept;
         void HandleMenuKey(WPARAM key);
@@ -579,6 +581,7 @@ namespace D3D11ImageView
         struct MenuState
         {
             UI::MenuLayout m_layout;
+            Point2D m_anchor{}; // 패널 위치가 보정되기 전의 우클릭 지점 (뷰 픽셀)
             bool m_enabled = true;
             ContextMenuCallback m_callback = nullptr;
             void* m_userData = nullptr;

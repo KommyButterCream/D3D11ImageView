@@ -8,6 +8,12 @@
 namespace D3D11ImageView
 {
 
+    namespace
+    {
+        // 메뉴의 확대·축소 한 번은 마우스 휠 한 칸과 같다.
+        constexpr double ZoomStep = 1.15;
+    }
+
     // --- 입력 · 팬 상태 --- //
     void ImageView_Impl::StopPan() noexcept
     {
@@ -214,22 +220,17 @@ namespace D3D11ImageView
             static_cast<float>(bounds.bottom),
             static_cast<float>(dpi) / 96.0f);
 
+        m_menu.m_anchor = position;
         m_menu.SetOpen(true);
         PostMenu(UI::MenuAction::Open, -1, position);
     }
 
-    void ImageView_Impl::CloseMenu(bool activate)
+    void ImageView_Impl::CloseMenu()
     {
         if (!m_menu.m_open)
         {
             return;
         }
-
-        const auto* entry = activate && m_menu.m_hover >= 0 ? &m_menu.m_layout.m_entries[m_menu.m_hover] : nullptr;
-        const auto action = entry ? entry->m_command : UI::Command::Separator;
-        const UINT id = entry ? entry->m_id : 0;
-        const auto callback = m_menu.m_callback;
-        void* userData = m_menu.m_userData;
 
         // ReleaseCapture에서 WM_CAPTURECHANGED가 동기적으로 재진입한다.
         m_menu.SetOpen(false);
@@ -239,28 +240,86 @@ namespace D3D11ImageView
         {
             ReleaseCapture();
         }
+    }
 
-        if (action == UI::Command::Open || action == UI::Command::Save)
+    void ImageView_Impl::ActivateMenuItem()
+    {
+        const auto& entry = m_menu.m_layout.m_entries[m_menu.m_hover];
+        const auto command = entry.m_command;
+        const auto anchor = m_menu.m_anchor;
+
+        if (entry.m_afterSelect == UI::AfterSelect::KeepOpen)
         {
-            const HRESULT result = action == UI::Command::Open ? ShowOpenImageDialog() : ShowSaveImageDialog();
+            // 우클릭 기준점과 캡처는 유지하고 눌림 표시만 해제한다.
+            m_menu.m_pressed = -1;
+            PostMenu(UI::MenuAction::Release, m_menu.m_hover);
+        }
+        else
+        {
+            // 캡처 해제 중 재진입할 수 있어 호출 정보를 먼저 보관한다.
+            const UINT id = entry.m_id;
+            const auto callback = m_menu.m_callback;
+            void* userData = m_menu.m_userData;
+            CloseMenu();
 
+            if (command == UI::Command::Custom)
+            {
+                if (id && callback)
+                {
+                    callback(userData, id);
+                }
+
+                return;
+            }
+        }
+
+        ExecuteMenuCommand(command, anchor);
+    }
+
+    void ImageView_Impl::ExecuteMenuCommand(UI::Command command, Point2D anchor)
+    {
+        HRESULT result = S_OK;
+
+        switch (command)
+        {
+        case UI::Command::Open:
+        case UI::Command::Save:
+            result = command == UI::Command::Open ? ShowOpenImageDialog() : ShowSaveImageDialog();
             if (m_viewState == ViewState::Running)
             {
                 m_fileUI.m_lastResult = result;
             }
-        }
-        else if (action == UI::Command::Crosshair)
-        {
-            const HRESULT result = SetCrosshairEnabled(!m_pointer.m_crosshairEnabled);
 
-            if (FAILED(result))
-            {
-                m_lastResult = result;
-            }
+            return;
+
+        case UI::Command::ZoomIn:
+            result = ZoomAt(anchor, ZoomStep);
+            break;
+
+        case UI::Command::ZoomOut:
+            result = ZoomAt(anchor, 1.0 / ZoomStep);
+            break;
+
+        case UI::Command::ActualSize:
+            result = ActualSize();
+            break;
+
+        case UI::Command::FitImage:
+            result = FitImage();
+            break;
+
+        case UI::Command::Crosshair:
+            result = SetCrosshairEnabled(!m_pointer.m_crosshairEnabled);
+            break;
+
+        case UI::Command::Separator:
+        case UI::Command::Custom:
+            return;
         }
-        else if (id && callback)
+
+        if (FAILED(result))
         {
-            callback(userData, id);
+            m_lastResult = result;
         }
     }
 
@@ -271,9 +330,13 @@ namespace D3D11ImageView
 
     void ImageView_Impl::HandleMenuKey(WPARAM key)
     {
-        if (key == VK_ESCAPE || key == VK_RETURN)
+        if (key == VK_RETURN && m_menu.m_hover >= 0)
         {
-            CloseMenu(key == VK_RETURN && m_menu.m_hover >= 0);
+            ActivateMenuItem();
+        }
+        else if (key == VK_ESCAPE || key == VK_RETURN)
+        {
+            CloseMenu();
         }
         else if (key == VK_UP || key == VK_DOWN)
         {
@@ -569,7 +632,7 @@ namespace D3D11ImageView
 
         if (m_menu.m_hover >= 0 && m_menu.m_hover == m_menu.m_pressed)
         {
-            CloseMenu(true);
+            ActivateMenuItem();
         }
         else
         {
@@ -880,7 +943,7 @@ namespace D3D11ImageView
 			static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) /
 			WHEEL_DELTA;
 
-		const double factor = std::pow(1.15, wheelSteps);
+		const double factor = std::pow(ZoomStep, wheelSteps);
 
 		const HRESULT result = ZoomAt(
 			{ static_cast<double>(point.x), static_cast<double>(point.y) },
