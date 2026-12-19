@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 #include "FrameClock.h"
 
 #include <strsafe.h>
@@ -238,7 +238,7 @@ namespace D3D11ImageView
 		{
 			// 불일치한 슬롯은 건드리지 않고 접수한 원래 식별자로 한 번만 반납한다.
 			RecordRenderFailure(E_UNEXPECTED);
-			callback(userData, {data.m_frame, FrameReturnReason::Failed, m_asyncResult.load()});
+			callback(userData, { data.m_frame, FrameReturnReason::Failed, m_asyncResult.load() });
 
 			return;
 		}
@@ -319,7 +319,7 @@ namespace D3D11ImageView
 		case MergeKey::PanBy: {
 			auto& delta = pending.Motion().m_point;
 			const auto& incoming = command.Motion().m_point;
-			const Point2D sum{delta.m_x + incoming.m_x, delta.m_y + incoming.m_y};
+			const Point2D sum{ delta.m_x + incoming.m_x, delta.m_y + incoming.m_y };
 
 			// 0 이동은 카메라가 무시한다. 왕복 이동의 Fit 해제와 애니메이션 중단을 보존한다.
 			if ((sum.m_x == 0.0 && sum.m_y == 0.0) || !std::isfinite(sum.m_x) || !std::isfinite(sum.m_y))
@@ -511,7 +511,7 @@ namespace D3D11ImageView
 			return result;
 		}
 
-		const HANDLE handles[]{completion->m_event.get(), m_renderThread.native_handle()};
+		const HANDLE handles[]{ completion->m_event.get(), m_renderThread.native_handle() };
 
 		// 동기 메시지 처리 중 생성·해제·명령 제출의 재진입을 막는다.
 		m_lifecycleBusy = true;

@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 
 #include <windowsx.h> // for GET_X_LPARAM, GET_Y_LPARAM, GET_WHEEL_DELTA_WPARAM
 
@@ -80,12 +80,14 @@ namespace D3D11ImageView
 			m_pan.m_state = PanInput::State::Dragging;
 		}
 
-		const Point2D delta{static_cast<double>(current.x) - m_pan.m_lastPosition.x,
-		    static_cast<double>(current.y) - m_pan.m_lastPosition.y};
+		const Point2D delta{
+			static_cast<double>(current.x) - m_pan.m_lastPosition.x,
+			static_cast<double>(current.y) - m_pan.m_lastPosition.y,
+		};
 
 		m_pan.m_lastPosition = current;
 
-		m_pan.m_velocity.AddSample({static_cast<double>(current.x), static_cast<double>(current.y)});
+		m_pan.m_velocity.AddSample({ static_cast<double>(current.x), static_cast<double>(current.y) });
 
 		if (delta.m_x == 0.0 && delta.m_y == 0.0)
 		{
@@ -108,13 +110,13 @@ namespace D3D11ImageView
 
 		if (!GetClientRect(m_window, &bounds) || !PtInRect(&bounds, cursor))
 		{
-			return {-1, -1};
+			return { -1, -1 };
 		}
 
-		TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0};
+		TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
 		TrackMouseEvent(&tracking);
 
-		return {static_cast<double>(cursor.x), static_cast<double>(cursor.y)};
+		return { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
 	}
 
 	void ImageView_Impl::UpdateInspector(Point2D point)
@@ -183,7 +185,7 @@ namespace D3D11ImageView
 			return;
 		}
 
-		const Point2D position{static_cast<double>(point.x), static_cast<double>(point.y)};
+		const Point2D position{ static_cast<double>(point.x), static_cast<double>(point.y) };
 
 		for (auto& entry : m_menu.m_layout.m_entries)
 		{
@@ -336,7 +338,7 @@ namespace D3D11ImageView
 
 	Point2D ImageView_Impl::MenuPoint(LPARAM location) noexcept
 	{
-		return {static_cast<double>(GET_X_LPARAM(location)), static_cast<double>(GET_Y_LPARAM(location))};
+		return { static_cast<double>(GET_X_LPARAM(location)), static_cast<double>(GET_Y_LPARAM(location)) };
 	}
 
 	void ImageView_Impl::HandleMenuKey(WPARAM key)
@@ -601,7 +603,7 @@ namespace D3D11ImageView
 		RenderCommand command(RenderCommand::Type::EditROI);
 		auto& motion = command.Motion();
 		motion.m_action = action;
-		motion.m_point = {static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam))};
+		motion.m_point = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
 		motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
 		const HRESULT result = PostRenderCommand(std::move(command));
@@ -687,7 +689,7 @@ namespace D3D11ImageView
 
 		RenderCommand command(RenderCommand::Type::SelectROIAt);
 		auto& motion = command.Motion();
-		motion.m_point = {static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam))};
+		motion.m_point = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
 		motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
 		const HRESULT result = PostRenderCommand(std::move(command));
@@ -736,8 +738,8 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnMouseLeave()
 	{
-		UpdateInspector({-1, -1});
-		UpdateCrosshair({-1, -1});
+		UpdateInspector({ -1, -1 });
+		UpdateCrosshair({ -1, -1 });
 
 		if (m_menu.m_open)
 		{
@@ -797,18 +799,18 @@ namespace D3D11ImageView
 
 		m_pan.Reset();
 		m_pan.m_state = PanInput::State::Pressed;
-		m_pan.m_lastPosition = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+		m_pan.m_lastPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 		m_pan.m_velocity.AddSample(
-		    {static_cast<double>(m_pan.m_lastPosition.x), static_cast<double>(m_pan.m_lastPosition.y)});
+		    { static_cast<double>(m_pan.m_lastPosition.x), static_cast<double>(m_pan.m_lastPosition.y) });
 
 		return 0;
 	}
 
 	LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
 	{
-		const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+		const POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 		const auto point = TrackPointer(cursor);
-		UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{-1, -1});
+		UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{ -1, -1 });
 		UpdateCrosshair(point);
 
 		if (m_menu.m_open)
@@ -857,7 +859,7 @@ namespace D3D11ImageView
 			return 0;
 		}
 
-		UpdatePan({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+		UpdatePan({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
 
 		// 마지막 이동 명령 전달에 실패했다면 관성을 시작하지 않는다.
 		if (!m_pan.IsActive())
@@ -876,7 +878,7 @@ namespace D3D11ImageView
 
 			// 팬의 캡처를 그대로 메뉴에 넘겨 창 밖 클릭까지 받는다.
 			m_pan.Reset();
-			OpenMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+			OpenMenu({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
 
 			return 0;
 		}
@@ -927,7 +929,7 @@ namespace D3D11ImageView
 			return 0;
 		}
 
-		POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+		POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 		RECT bounds{};
 
 		if (!ScreenToClient(m_window, &point))
@@ -953,7 +955,7 @@ namespace D3D11ImageView
 
 		const double factor = std::pow(ZoomStep, wheelSteps);
 
-		const HRESULT result = ZoomAt({static_cast<double>(point.x), static_cast<double>(point.y)}, factor);
+		const HRESULT result = ZoomAt({ static_cast<double>(point.x), static_cast<double>(point.y) }, factor);
 
 		if (FAILED(result))
 		{
@@ -965,7 +967,7 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnCancelMode(WPARAM wParam, LPARAM lParam)
 	{
-		UpdateInspector({-1, -1});
+		UpdateInspector({ -1, -1 });
 
 		CancelInteraction();
 
@@ -974,7 +976,7 @@ namespace D3D11ImageView
 
 	LRESULT ImageView_Impl::OnKillFocus(WPARAM wParam, LPARAM lParam)
 	{
-		UpdateInspector({-1, -1});
+		UpdateInspector({ -1, -1 });
 
 		CancelInteraction();
 
@@ -985,7 +987,7 @@ namespace D3D11ImageView
 	{
 		if (!wParam)
 		{
-			UpdateInspector({-1, -1});
+			UpdateInspector({ -1, -1 });
 			CancelInteraction();
 		}
 		else if (m_viewState == ViewState::Running)
@@ -1003,7 +1005,7 @@ namespace D3D11ImageView
 			POINT cursor{};
 			const bool inside =
 			    GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window && ScreenToClient(m_window, &cursor);
-			UpdateInspector(inside ? TrackPointer(cursor) : Point2D{-1, -1});
+			UpdateInspector(inside ? TrackPointer(cursor) : Point2D{ -1, -1 });
 		}
 
 		if (m_menu.m_open)
@@ -1099,7 +1101,7 @@ namespace D3D11ImageView
 	{
 		if (wParam == VK_SHIFT)
 		{
-			UpdateInspector({-1, -1});
+			UpdateInspector({ -1, -1 });
 		}
 
 		return DefWindowProcW(m_window, WM_KEYUP, wParam, lParam);
@@ -1119,7 +1121,7 @@ namespace D3D11ImageView
 
 		if (!(GetAsyncKeyState(VK_SHIFT) & 0x8000))
 		{
-			UpdateInspector({-1, -1});
+			UpdateInspector({ -1, -1 });
 		}
 
 		return 0;

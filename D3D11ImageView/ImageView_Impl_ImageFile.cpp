@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 #include "ImageCodec.h"
 
 #include <shobjidl.h>
@@ -31,7 +31,7 @@ namespace D3D11ImageView
 
 	static HRESULT SelectImagePath(HWND owner, ImageFileOperation operation, PWSTR& name) noexcept
 	{
-		Apartment com{CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)};
+		Apartment com{ CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED) };
 
 		if (FAILED(com.m_result))
 		{
@@ -51,12 +51,14 @@ namespace D3D11ImageView
 			return result;
 		}
 
-		const COMDLG_FILTERSPEC filters[] = {{L"PNG", L"*.png"},
-		    {L"JPEG", L"*.jpg;*.jpeg"},
-		    {L"BMP", L"*.bmp"},
-		    {L"TIFF", L"*.tif;*.tiff"}};
+		const COMDLG_FILTERSPEC filters[] = {
+			{ L"PNG", L"*.png" },
+			{ L"JPEG", L"*.jpg;*.jpeg" },
+			{ L"BMP", L"*.bmp" },
+			{ L"TIFF", L"*.tif;*.tiff" },
+		};
 
-		const COMDLG_FILTERSPEC images{L"이미지", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif"};
+		const COMDLG_FILTERSPEC images{ L"이미지", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif" };
 		result = save ? dialog->SetFileTypes(4, filters) : dialog->SetFileTypes(1, &images);
 
 		if (SUCCEEDED(result) && save)
@@ -236,7 +238,7 @@ namespace D3D11ImageView
 			    {
 				    try
 				    {
-					    Apartment com{CoInitializeEx(nullptr, COINIT_MULTITHREADED)};
+					    Apartment com{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
 
 					    if (FAILED(com.m_result))
 					    {

@@ -1,4 +1,4 @@
-﻿#include "TileCache.h"
+#include "TileCache.h"
 
 #include <algorithm>        // for std::min, std::max, std::clamp, std::sort
 #include <cmath>            // for std::isfinite, std::floor, std::ceil
@@ -73,12 +73,12 @@ namespace D3D11ImageView
 
 		if (image.m_format == DXGI_FORMAT_R8_UNORM)
 		{
-			pixel = {x, y, true, row[x], row[x], row[x], 255};
+			pixel = { x, y, true, row[x], row[x], row[x], 255 };
 		}
 		else
 		{
 			const auto* bgra = row + static_cast<std::size_t>(x) * 4;
-			pixel = {x, y, false, bgra[2], bgra[1], bgra[0], bgra[3]};
+			pixel = { x, y, false, bgra[2], bgra[1], bgra[0], bgra[3] };
 		}
 
 		return true;
@@ -474,7 +474,7 @@ namespace D3D11ImageView
 	    std::uint32_t preparingLevel,
 	    std::uint32_t fallbackLevel) noexcept
 	{
-		for (const auto level : {displayedLevel, preparingLevel, fallbackLevel})
+		for (const auto level : { displayedLevel, preparingLevel, fallbackLevel })
 		{
 			if (level > 0 && level <= m_lodImages.size())
 			{

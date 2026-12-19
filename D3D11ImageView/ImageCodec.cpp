@@ -1,4 +1,4 @@
-﻿#include "ImageCodec.h"
+#include "ImageCodec.h"
 
 #include <algorithm>  // for std::min
 #include <climits>    // for INT_MAX, UINT_MAX
@@ -82,7 +82,7 @@ namespace D3D11ImageView
 		    0,
 		    WICBitmapPaletteTypeCustom));
 
-		output.m_size = {width, height};
+		output.m_size = { width, height };
 		output.m_stride = stride;
 		output.m_format = gray ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
 		if (m_stop.stop_requested())
@@ -100,8 +100,8 @@ namespace D3D11ImageView
 				throw E_ABORT;
 			}
 
-			const UINT rows = (std::min)({height - y, 128u, UINT_MAX / output.m_stride});
-			WICRect area{0, static_cast<INT>(y), static_cast<INT>(width), static_cast<INT>(rows)};
+			const UINT rows = (std::min)({ height - y, 128u, UINT_MAX / output.m_stride });
+			WICRect area{ 0, static_cast<INT>(y), static_cast<INT>(width), static_cast<INT>(rows) };
 
 			CheckCodec(converter->CopyPixels(
 			    &area,

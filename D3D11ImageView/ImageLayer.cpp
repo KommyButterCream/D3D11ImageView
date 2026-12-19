@@ -1,4 +1,4 @@
-﻿#include "ImageLayer.h"
+#include "ImageLayer.h"
 
 #include "ImageShaderSource.h"
 
@@ -207,20 +207,22 @@ namespace D3D11ImageView
 		}
 
 		// 입력 레이아웃은 정점 셰이더의 입력 시그니처와 일치해야 한다.
-		const D3D11_INPUT_ELEMENT_DESC inputElements[]{{"POSITION",
-		                                                   0,
-		                                                   DXGI_FORMAT_R32G32_FLOAT,
-		                                                   0,
-		                                                   static_cast<UINT>(offsetof(Vertex, m_x)),
-		                                                   D3D11_INPUT_PER_VERTEX_DATA,
-		                                                   0},
-		    {"TEXCOORD",
-		        0,
-		        DXGI_FORMAT_R32G32_FLOAT,
-		        0,
-		        static_cast<UINT>(offsetof(Vertex, m_u)),
-		        D3D11_INPUT_PER_VERTEX_DATA,
-		        0}};
+		const D3D11_INPUT_ELEMENT_DESC inputElements[]{
+			{ "POSITION",
+			    0,
+			    DXGI_FORMAT_R32G32_FLOAT,
+			    0,
+			    static_cast<UINT>(offsetof(Vertex, m_x)),
+			    D3D11_INPUT_PER_VERTEX_DATA,
+			    0 },
+			{ "TEXCOORD",
+			    0,
+			    DXGI_FORMAT_R32G32_FLOAT,
+			    0,
+			    static_cast<UINT>(offsetof(Vertex, m_u)),
+			    D3D11_INPUT_PER_VERTEX_DATA,
+			    0 },
+		};
 
 		return device.CreateInputLayout(
 		    inputElements,
@@ -234,14 +236,15 @@ namespace D3D11ImageView
 	{
 		// 위치는 이미지 사각형 안에서의 비율, Y 아래쪽 양수
 		constexpr Vertex vertices[]{            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
-		    {0.0f, 0.0f, 0.0f, 0.0f},
-		    {1.0f, 0.0f, 1.0f, 0.0f},
-		    {0.0f, 1.0f, 0.0f, 1.0f},
+			{ 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 1.0f, 0.0f, 1.0f, 0.0f },
+			{ 0.0f, 1.0f, 0.0f, 1.0f },
 
-		    // 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
-		    {0.0f, 1.0f, 0.0f, 1.0f},
-		    {1.0f, 0.0f, 1.0f, 0.0f},
-		    {1.0f, 1.0f, 1.0f, 1.0f}};
+			// 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
+			{ 0.0f, 1.0f, 0.0f, 1.0f },
+			{ 1.0f, 0.0f, 1.0f, 0.0f },
+			{ 1.0f, 1.0f, 1.0f, 1.0f }
+		};
 
 		D3D11_BUFFER_DESC bufferDescription{};
 		bufferDescription.ByteWidth = static_cast<UINT>(sizeof(vertices));

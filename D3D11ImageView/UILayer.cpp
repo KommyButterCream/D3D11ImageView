@@ -1,4 +1,4 @@
-﻿#include "UILayer.h"
+#include "UILayer.h"
 
 #include "ImageLayer.h"
 
@@ -43,11 +43,11 @@ namespace D3D11ImageView
 	{
 		SetVisible(false);
 		m_image = nullptr;
-		m_inspector = {-1, -1};
+		m_inspector = { -1, -1 };
 		m_panelBrush.Reset();
 		m_format.Reset();
 		m_crosshairBrush.Reset();
-		m_point = {-1, -1};
+		m_point = { -1, -1 };
 		m_contextMenu.Shutdown();
 		m_initialized = false;
 	}
@@ -162,7 +162,7 @@ namespace D3D11ImageView
 
 		const float w = pixel.m_gray && pixel.m_x < 100000 && pixel.m_y < 100000 ? 158.0f : 238.0f;
 		constexpr float h = 56;
-		const float scale = (std::min)({frame.m_dpiScale, width / w, height / h});
+		const float scale = (std::min)({ frame.m_dpiScale, width / w, height / h });
 		const auto place = [scale](float cursor, float extent, float size)
 		{
 			const float span = size * scale;
@@ -178,7 +178,7 @@ namespace D3D11ImageView
 		    D2D1::Matrix3x2F::Scale(scale, scale) *
 		    D2D1::Matrix3x2F::Translation(place(x, width, w), place(y, height, h)));
 		auto* brush = m_panelBrush.Get();
-		const auto panel = D2D1::RoundedRect({0, 0, w, h}, 8, 8);
+		const auto panel = D2D1::RoundedRect({ 0, 0, w, h }, 8, 8);
 		brush->SetColor(D2D1::ColorF(0x16191F, 0.94f));
 		context.FillRoundedRectangle(panel, brush);
 		brush->SetColor(D2D1::ColorF(0xFFFFFF, 0.2f));
@@ -223,9 +223,9 @@ namespace D3D11ImageView
 		// 뷰 픽셀 경계에 맞추고 교차점은 한 번만 합성한다.
 		auto* brush = m_crosshairBrush.Get();
 		brush->SetColor(m_color);
-		context.FillRectangle({0, y, width, y + 1}, brush);
-		context.FillRectangle({x, 0, x + 1, y}, brush);
-		context.FillRectangle({x, y + 1, x + 1, height}, brush);
+		context.FillRectangle({ 0, y, width, y + 1 }, brush);
+		context.FillRectangle({ x, 0, x + 1, y }, brush);
+		context.FillRectangle({ x, y + 1, x + 1, height }, brush);
 
 		return S_OK;
 	}

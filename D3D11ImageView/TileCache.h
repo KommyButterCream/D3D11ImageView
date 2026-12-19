@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // --- 프로젝트 헤더 --- //
 #include "ImageData.h"
@@ -453,7 +453,7 @@ namespace D3D11ImageView
 		std::uint32_t m_activeLodTargetLevel = 0;
 
 		// m_workerMutex로 보호한다. 실행할 작업을 가져올 때 새 취소 상태를 만든다.
-		std::stop_source m_activeLodStopSource{std::nostopstate};
+		std::stop_source m_activeLodStopSource{ std::nostopstate };
 
 		// 작업 스레드가 완성하고 렌더 스레드가 수령할 결과
 		std::vector<LodBuildResult> m_completedLods;
@@ -462,7 +462,7 @@ namespace D3D11ImageView
 		HANDLE m_lodWakeEvent = nullptr;
 
 		// 완료 목록에 결과를 전달하지 못한 작업 스레드 자체의 오류다.
-		std::atomic<HRESULT> m_workerError{S_OK};
+		std::atomic<HRESULT> m_workerError{ S_OK };
 
 		// unique_ptr로 보관하여 vector가 재할당되어도 작업자 주소를 유지한다.
 		std::vector<std::unique_ptr<LodRowWorker>> m_lodRowWorkers;

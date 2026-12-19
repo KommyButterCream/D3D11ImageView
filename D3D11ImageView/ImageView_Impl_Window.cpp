@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 
 #include <climits>   // for INT_MAX
 #include <cwchar>    // for std::swprintf

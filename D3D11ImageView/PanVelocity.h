@@ -31,7 +31,7 @@ namespace D3D11ImageView
 		{
 			const auto now = Clock::now();
 
-			m_samples.push_back({viewPosition, now});
+			m_samples.push_back({ viewPosition, now });
 
 			// 최근 구간만 남기되 가장 최근 위치는 유지한다.
 			while (m_samples.size() > 1)
@@ -78,8 +78,10 @@ namespace D3D11ImageView
 				return {};
 			}
 
-			return {(last.m_position.m_x - first.m_position.m_x) / elapsedSeconds,
-			    (last.m_position.m_y - first.m_position.m_y) / elapsedSeconds};
+			return {
+				(last.m_position.m_x - first.m_position.m_x) / elapsedSeconds,
+				(last.m_position.m_y - first.m_position.m_y) / elapsedSeconds,
+			};
 		}
 
 	private:

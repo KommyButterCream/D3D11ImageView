@@ -74,8 +74,10 @@ namespace D3D11ImageView
 	{
 		// 외부 입력은 텍스처 전체를 한 번에 그린다.
 		const auto imageSize = GetImageSize();
-		const ImageRegion region{{0.0, 0.0},
-		    {static_cast<double>(imageSize.m_width), static_cast<double>(imageSize.m_height)}};
+		const ImageRegion region{
+			{ 0.0, 0.0 },
+			{ static_cast<double>(imageSize.m_width), static_cast<double>(imageSize.m_height) },
+		};
 
 		DrawImageRegion(frame, m_imageTexture.m_srv.Get(), region);
 	}
@@ -92,14 +94,16 @@ namespace D3D11ImageView
 		const Point2D bottomRight = frame.m_camera.ImageToView(region.m_bottomRight);
 
 		// 뷰 좌표를 NDC로 바꿀 때 화면 아래쪽으로 증가하는 Y축을 뒤집는다.
-		const ImageTransform transform{static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
-		    static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
-		    static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
-		    static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight),
-		    region.m_uvScaleX,
-		    region.m_uvScaleY,
-		    region.m_uvOffsetX,
-		    region.m_uvOffsetY};
+		const ImageTransform transform{
+			static_cast<float>(2.0 * (bottomRight.m_x - topLeft.m_x) / viewWidth),
+			static_cast<float>(-2.0 * (bottomRight.m_y - topLeft.m_y) / viewHeight),
+			static_cast<float>(2.0 * topLeft.m_x / viewWidth - 1.0),
+			static_cast<float>(1.0 - 2.0 * topLeft.m_y / viewHeight),
+			region.m_uvScaleX,
+			region.m_uvScaleY,
+			region.m_uvOffsetX,
+			region.m_uvOffsetY,
+		};
 
 		context.UpdateSubresource(m_resources.m_transformBuffer.Get(), 0, nullptr, &transform, 0, 0);
 
@@ -125,10 +129,12 @@ namespace D3D11ImageView
 		const float width = transform.m_scaleX < pixelX ? transform.m_scaleX : pixelX;
 		const float height = -transform.m_scaleY < pixelY ? -transform.m_scaleY : pixelY;
 
-		const ImageTransform borders[]{{transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY},
-		    {transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY + transform.m_scaleY + height},
-		    {width, transform.m_scaleY, transform.m_offsetX, transform.m_offsetY},
-		    {width, transform.m_scaleY, transform.m_offsetX + transform.m_scaleX - width, transform.m_offsetY}};
+		const ImageTransform borders[]{
+			{ transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY },
+			{ transform.m_scaleX, -height, transform.m_offsetX, transform.m_offsetY + transform.m_scaleY + height },
+			{ width, transform.m_scaleY, transform.m_offsetX, transform.m_offsetY },
+			{ width, transform.m_scaleY, transform.m_offsetX + transform.m_scaleX - width, transform.m_offsetY },
+		};
 
 		context.PSSetShader(m_resources.m_wirePixelShader.Get(), nullptr, 0);
 

@@ -26,14 +26,14 @@ namespace D3D11ImageView
 
 		D2D1_POINT_2F ToViewPoint(const Camera& camera, CoordinateSpace coordinateSpace, double x, double y) noexcept
 		{
-			Point2D viewPoint{x, y};
+			Point2D viewPoint{ x, y };
 
 			if (coordinateSpace == CoordinateSpace::Image)
 			{
 				viewPoint = camera.ImageToView(viewPoint);
 			}
 
-			return {static_cast<float>(viewPoint.m_x), static_cast<float>(viewPoint.m_y)};
+			return { static_cast<float>(viewPoint.m_x), static_cast<float>(viewPoint.m_y) };
 		}
 
 		bool IsPointFinite(D2D1_POINT_2F point) noexcept
@@ -135,9 +135,11 @@ namespace D3D11ImageView
 
 			const double scale = space == CoordinateSpace::Image ? frameContext.m_camera.GetZoom() : 1.0;
 
-			const D2D1_ELLIPSE ellipse{ToViewPoint(frameContext.m_camera, space, shape.x, shape.y),
-			    static_cast<float>(shape.radiusX * scale),
-			    static_cast<float>(shape.radiusY * scale)};
+			const D2D1_ELLIPSE ellipse{
+				ToViewPoint(frameContext.m_camera, space, shape.x, shape.y),
+				static_cast<float>(shape.radiusX * scale),
+				static_cast<float>(shape.radiusY * scale),
+			};
 
 			if (!IsPointFinite(ellipse.point) || !std::isfinite(ellipse.radiusX) || !std::isfinite(ellipse.radiusY))
 			{
@@ -206,7 +208,7 @@ namespace D3D11ImageView
 			const D2D1_POINT_2F bottomRight =
 			    ToViewPoint(frameContext.m_camera, coordinateSpace, rectangle.right, rectangle.bottom);
 
-			const D2D1_RECT_F viewRectangle{topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+			const D2D1_RECT_F viewRectangle{ topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
 
 			frameContext.m_d2dContext.DrawRectangle(&viewRectangle, &brush, strokeWidth);
 		}
@@ -231,7 +233,7 @@ namespace D3D11ImageView
 			const double scale = coordinateSpace == CoordinateSpace::Image ? camera.GetZoom() : 1.0;
 			const float radius = static_cast<float>(circle.radius * scale);
 
-			const D2D1_ELLIPSE viewCircle{center, radius, radius};
+			const D2D1_ELLIPSE viewCircle{ center, radius, radius };
 
 			// 도형 크기만 확대하므로 테두리 두께는 화면에서 일정하다.
 			frameContext.m_d2dContext.DrawEllipse(&viewCircle, &brush, strokeWidth);
@@ -306,7 +308,7 @@ namespace D3D11ImageView
 
 			const auto vertices = shape.GetVertices();
 
-			return DrawPolygon(frameContext, {vertices.data(), vertices.size()}, coordinateSpace, brush, strokeWidth);
+			return DrawPolygon(frameContext, { vertices.data(), vertices.size() }, coordinateSpace, brush, strokeWidth);
 		}
 
 		HRESULT FillRotatedRectangle(
@@ -322,7 +324,7 @@ namespace D3D11ImageView
 
 			const auto vertices = shape.GetVertices();
 
-			return FillPolygon(frameContext, {vertices.data(), vertices.size()}, coordinateSpace, brush);
+			return FillPolygon(frameContext, { vertices.data(), vertices.size() }, coordinateSpace, brush);
 		}
 
 		HRESULT DrawQuadRectangle(
@@ -332,9 +334,9 @@ namespace D3D11ImageView
 		    ID2D1Brush& brush,
 		    float strokeWidth)
 		{
-			const std::array vertices{shape.TopLeft, shape.TopRight, shape.BottomRight, shape.BottomLeft};
+			const std::array vertices{ shape.TopLeft, shape.TopRight, shape.BottomRight, shape.BottomLeft };
 
-			return DrawPolygon(frameContext, {vertices.data(), vertices.size()}, coordinateSpace, brush, strokeWidth);
+			return DrawPolygon(frameContext, { vertices.data(), vertices.size() }, coordinateSpace, brush, strokeWidth);
 		}
 
 		HRESULT FillQuadRectangle(
@@ -343,9 +345,9 @@ namespace D3D11ImageView
 		    CoordinateSpace coordinateSpace,
 		    ID2D1Brush& brush)
 		{
-			const std::array vertices{shape.TopLeft, shape.TopRight, shape.BottomRight, shape.BottomLeft};
+			const std::array vertices{ shape.TopLeft, shape.TopRight, shape.BottomRight, shape.BottomLeft };
 
-			return FillPolygon(frameContext, {vertices.data(), vertices.size()}, coordinateSpace, brush);
+			return FillPolygon(frameContext, { vertices.data(), vertices.size() }, coordinateSpace, brush);
 		}
 
 		void FillEllipse(
@@ -365,7 +367,7 @@ namespace D3D11ImageView
 		{
 			PaintEllipse(
 			    frameContext,
-			    {shape.x, shape.y, shape.radius, shape.radius, 0.0},
+			    { shape.x, shape.y, shape.radius, shape.radius, 0.0 },
 			    coordinateSpace,
 			    brush,
 			    0.0f,
@@ -391,7 +393,7 @@ namespace D3D11ImageView
 				return;
 			}
 
-			const D2D1_RECT_F bounds{start.x, start.y, end.x, end.y};
+			const D2D1_RECT_F bounds{ start.x, start.y, end.x, end.y };
 			frameContext.m_d2dContext.FillRectangle(&bounds, &brush);
 		}
 
@@ -412,12 +414,14 @@ namespace D3D11ImageView
 				return E_INVALIDARG;
 			}
 
-			const D2D1_RECT_F area{static_cast<float>(bounds.left),
-			    static_cast<float>(bounds.top),
-			    static_cast<float>(bounds.right),
-			    static_cast<float>(bounds.bottom)};
+			const D2D1_RECT_F area{
+				static_cast<float>(bounds.left),
+				static_cast<float>(bounds.top),
+				static_cast<float>(bounds.right),
+				static_cast<float>(bounds.bottom),
+			};
 
-			if (!IsPointFinite({area.left, area.top}) || !IsPointFinite({area.right, area.bottom}) ||
+			if (!IsPointFinite({ area.left, area.top }) || !IsPointFinite({ area.right, area.bottom }) ||
 			    area.right <= area.left || area.bottom <= area.top)
 			{
 				return E_INVALIDARG;

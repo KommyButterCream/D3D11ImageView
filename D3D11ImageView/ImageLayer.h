@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // --- 프로젝트 헤더 --- //
 #include "ImageData.h"
@@ -102,7 +102,7 @@ namespace D3D11ImageView
 		[[nodiscard]] ImageSize GetImageSize() const noexcept
 		{
 			return m_tileCache.HasImage() ? m_tileCache.GetImageSize()
-			                              : ImageSize{m_imageTexture.m_desc.Width, m_imageTexture.m_desc.Height};
+			                              : ImageSize{ m_imageTexture.m_desc.Width, m_imageTexture.m_desc.Height };
 		}
 
 	private:

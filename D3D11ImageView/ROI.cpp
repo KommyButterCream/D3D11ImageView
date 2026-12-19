@@ -1,4 +1,4 @@
-﻿#include "ROI.h"
+#include "ROI.h"
 
 #include <algorithm> // for std::max, std::clamp
 #include <cmath>     // for std::isfinite, std::abs, std::hypot, std::lerp, std::cos, std::sin
@@ -14,7 +14,7 @@ namespace D3D11ImageView
 	{
 		if (const auto* c = std::get_if<Core::ShapeType::Circle2d>(&item.m_shape))
 		{
-			return {c->x, c->y, c->radius, c->radius, 0.0};
+			return { c->x, c->y, c->radius, c->radius, 0.0 };
 		}
 
 		return std::get<Core::ShapeType::Ellipse2d>(item.m_shape);
@@ -25,7 +25,7 @@ namespace D3D11ImageView
 		// 타원 중심을 원점으로 옮기고 회전을 되돌린다.
 		const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
 
-		return {(x - e.x) * c + (y - e.y) * s, (y - e.y) * c - (x - e.x) * s};
+		return { (x - e.x) * c + (y - e.y) * s, (y - e.y) * c - (x - e.x) * s };
 	}
 
 	HRESULT CopyROIInput(const ROIInput& input, ROIInfo& output) noexcept

@@ -1,4 +1,4 @@
-﻿#include "ContextMenu.h"
+#include "ContextMenu.h"
 
 #include "UIStyle.h"
 
@@ -32,13 +32,13 @@ namespace D3D11ImageView::UI
 			bottom += item.m_command == Command::Separator ? 2 * Menu::SeparatorMarginY + Menu::SeparatorHeight
 			                                               : Menu::ItemHeight;
 
-			item.m_bounds = {Menu::Padding, top, Menu::Width - Menu::Padding, bottom};
+			item.m_bounds = { Menu::Padding, top, Menu::Width - Menu::Padding, bottom };
 		}
 
 		const float height = bottom + Menu::Padding;
 
 		// 메뉴보다 작은 창에서만 패널 전체를 같은 비율로 줄인다.
-		m_scale = (std::min)({dpi, viewWidth / Menu::Width, viewHeight / height});
+		m_scale = (std::min)({ dpi, viewWidth / Menu::Width, viewHeight / height });
 
 		const float maxX = viewWidth / m_scale - Menu::Width;
 		const float maxY = viewHeight / m_scale - height;
@@ -49,7 +49,7 @@ namespace D3D11ImageView::UI
 		const float y =
 		    std::clamp(static_cast<float>(position.m_y) / m_scale, marginY, (std::max)(marginY, maxY - marginY));
 
-		m_origin = {x, y};
+		m_origin = { x, y };
 		m_height = height;
 	}
 
@@ -632,8 +632,8 @@ namespace D3D11ImageView::UI
 		if (item.m_checked)
 		{
 			m_brush->SetColor(Menu::Checkmark);
-			context.DrawLine({right - 15, centerY}, {right - 11, centerY + 4}, m_brush.Get(), 1.6f);
-			context.DrawLine({right - 11, centerY + 4}, {right - 3, centerY - 4}, m_brush.Get(), 1.6f);
+			context.DrawLine({ right - 15, centerY }, { right - 11, centerY + 4 }, m_brush.Get(), 1.6f);
+			context.DrawLine({ right - 11, centerY + 4 }, { right - 3, centerY - 4 }, m_brush.Get(), 1.6f);
 		}
 		else if (visual.m_hint)
 		{

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Layer.h"
 #include "UI/ContextMenu.h"
@@ -38,11 +38,11 @@ namespace D3D11ImageView
 
 		// 같은 엔진이 소유한 이미지 레이어를 렌더링 중에만 참조한다.
 		const ImageLayer* m_image = nullptr;
-		Point2D m_inspector{-1, -1};
+		Point2D m_inspector{ -1, -1 };
 		Microsoft::WRL::ComPtr<IDWriteTextFormat> m_format;
 		Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_panelBrush;
 
-		Point2D m_point{-1, -1};
+		Point2D m_point{ -1, -1 };
 		D2D1_COLOR_F m_color{};
 		Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_crosshairBrush;
 		UI::ContextMenu m_contextMenu;

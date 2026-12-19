@@ -1,4 +1,4 @@
-﻿#include "ROILayer.h"
+#include "ROILayer.h"
 #include "ShapeDrawing.h"
 
 #include <algorithm> // for std::min, std::max, std::any_of
@@ -18,7 +18,7 @@ namespace D3D11ImageView
 
 		Rect Ordered(double x, double y, double u, double v)
 		{
-			return {(std::min)(x, u), (std::min)(y, v), (std::max)(x, u), (std::max)(y, v)};
+			return { (std::min)(x, u), (std::min)(y, v), (std::max)(x, u), (std::max)(y, v) };
 		}
 	} // namespace
 
@@ -223,11 +223,11 @@ namespace D3D11ImageView
 
 			if (m_mode == ROIEditMode::Circle)
 			{
-				shape = Core::ShapeType::Circle2d{start.m_x, start.m_y, std::hypot(dx, dy)};
+				shape = Core::ShapeType::Circle2d{ start.m_x, start.m_y, std::hypot(dx, dy) };
 			}
 			else if (m_mode == ROIEditMode::Ellipse)
 			{
-				shape = Core::ShapeType::Ellipse2d{start.m_x, start.m_y, std::abs(dx), std::abs(dy), 0.0};
+				shape = Core::ShapeType::Ellipse2d{ start.m_x, start.m_y, std::abs(dx), std::abs(dy), 0.0 };
 			}
 			else
 			{
@@ -240,7 +240,7 @@ namespace D3D11ImageView
 
 			if (m_edit.m_drag == Drag::Move)
 			{
-				*r = Rect{old.left + dx, old.top + dy, old.right + dx, old.bottom + dy};
+				*r = Rect{ old.left + dx, old.top + dy, old.right + dx, old.bottom + dy };
 			}
 			else
 			{
@@ -282,7 +282,7 @@ namespace D3D11ImageView
 
 			if (circle)
 			{
-				*circle = Core::ShapeType::Circle2d{e.x, e.y, e.radiusX};
+				*circle = Core::ShapeType::Circle2d{ e.x, e.y, e.radiusX };
 			}
 			else
 			{
@@ -298,7 +298,7 @@ namespace D3D11ImageView
 			{
 				if (!m_edit.m_vertex || *m_edit.m_vertex == i)
 				{
-					poly.Data()[i] = Point{old.Data()[i].x + dx, old.Data()[i].y + dy};
+					poly.Data()[i] = Point{ old.Data()[i].x + dx, old.Data()[i].y + dy };
 				}
 			}
 		}

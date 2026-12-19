@@ -56,8 +56,10 @@ namespace D3D11ImageView
 			m_lod.m_displayed = readyLevel;
 		}
 
-		TileFrame tiles{camera.ViewToImage({0.0, 0.0}),
-		    camera.ViewToImage({static_cast<double>(frame.m_viewWidth), static_cast<double>(frame.m_viewHeight)})};
+		TileFrame tiles{
+			camera.ViewToImage({ 0.0, 0.0 }),
+			camera.ViewToImage({ static_cast<double>(frame.m_viewWidth), static_cast<double>(frame.m_viewHeight) }),
+		};
 
 		// 새 LOD 준비를 우선하되 이전 LOD의 보이는 타일도 보호한다.
 		bool readyComplete = false;
@@ -227,7 +229,7 @@ namespace D3D11ImageView
 		{
 			for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
 			{
-				const TileCache::TileIndex index{column, row, level};
+				const TileCache::TileIndex index{ column, row, level };
 				ID3D11ShaderResourceView* imageView = nullptr;
 
 				if (m_tileCache.TryGetCachedTile(index, imageView))
@@ -274,7 +276,7 @@ namespace D3D11ImageView
 		{
 			for (std::uint32_t column = range.m_firstColumn; column < range.m_endColumn; ++column)
 			{
-				const TileCache::TileIndex index{column, row, level};
+				const TileCache::TileIndex index{ column, row, level };
 				ID3D11ShaderResourceView* imageView = nullptr;
 
 				if (!m_tileCache.TryGetCachedTile(index, imageView))
@@ -308,7 +310,14 @@ namespace D3D11ImageView
 				const float uvOffsetX = static_cast<float>(region.m_x - uploadRegion.m_x) / textureWidth;
 				const float uvOffsetY = static_cast<float>(region.m_y - uploadRegion.m_y) / textureHeight;
 
-				const ImageRegion imageRegion{{left, top}, {right, bottom}, uvScaleX, uvScaleY, uvOffsetX, uvOffsetY};
+				const ImageRegion imageRegion{
+					{ left, top },
+					{ right, bottom },
+					uvScaleX,
+					uvScaleY,
+					uvOffsetX,
+					uvOffsetY,
+				};
 
 				DrawImageRegion(frame, imageView, imageRegion);
 			}

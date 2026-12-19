@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <ShapeType/Rect2.h>
 #include <ShapeType/Circle2.h>
@@ -27,8 +27,8 @@ namespace D3D11ImageView
 	struct ROIStyle
 	{
 		// RGBA는 0~1 범위이며 알파를 미리 곱하지 않는다.
-		D2D1_COLOR_F m_strokeColor{0.0f, 1.0f, 0.0f, 1.0f};
-		D2D1_COLOR_F m_fillColor{0.0f, 1.0f, 0.0f, 0.15f};
+		D2D1_COLOR_F m_strokeColor{ 0.0f, 1.0f, 0.0f, 1.0f };
+		D2D1_COLOR_F m_fillColor{ 0.0f, 1.0f, 0.0f, 0.15f };
 
 		float m_strokeWidth = 2.0f;
 		bool m_fillEnabled = false;
@@ -62,7 +62,7 @@ namespace D3D11ImageView
 
 		static ROIInfo Copy(const ROIInput& input)
 		{
-			ROIInfo item{input.m_id, {}, input.m_style, input.m_visible, input.m_selectable};
+			ROIInfo item{ input.m_id, {}, input.m_style, input.m_visible, input.m_selectable };
 
 			if (const auto* rect = std::get_if<Core::ShapeType::Rect2d>(&input.m_shape))
 			{
@@ -87,7 +87,7 @@ namespace D3D11ImageView
 		// 반환된 뷰는 이 객체의 꼭짓점을 참조한다.
 		operator ROIInput() const
 		{
-			ROIInput input{m_id, {}, m_style, m_visible, m_selectable};
+			ROIInput input{ m_id, {}, m_style, m_visible, m_selectable };
 
 			if (const auto* rect = std::get_if<Core::ShapeType::Rect2d>(&m_shape))
 			{

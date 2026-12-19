@@ -1,4 +1,4 @@
-﻿#include "ROILayer.h"
+#include "ROILayer.h"
 
 #include "ShapeDrawing.h"
 
@@ -43,7 +43,7 @@ namespace D3D11ImageView
 
 		if (!m_brush)
 		{
-			const D2D1_COLOR_F color{1.0f, 1.0f, 1.0f, 1.0f};
+			const D2D1_COLOR_F color{ 1.0f, 1.0f, 1.0f, 1.0f };
 
 			const HRESULT result = context.CreateSolidColorBrush(&color, nullptr, m_brush.GetAddressOf());
 
@@ -57,7 +57,7 @@ namespace D3D11ImageView
 		                        ? HitTest(frameContext.m_camera, *m_hoverPoint, frameContext.m_dpiScale)
 		                        : InvalidROIId;
 
-		constexpr D2D1_COLOR_F selectedStrokeColor{1.0f, 0.85f, 0.0f, 1.0f};
+		constexpr D2D1_COLOR_F selectedStrokeColor{ 1.0f, 0.85f, 0.0f, 1.0f };
 		constexpr float selectedMinStrokeWidthDip = 3.0f;
 
 		// 순서대로 ROIInfo 를 렌더링 한다.
@@ -79,7 +79,7 @@ namespace D3D11ImageView
 			// 저장된 스타일은 유지하고 이번 출력에 사용할 값만 선택한다.
 			const bool highlighted = !selected && item.m_id == hover;
 			const auto stroke = selected      ? selectedStrokeColor
-			                    : highlighted ? D2D1_COLOR_F{0.1f, 0.9f, 1.0f, 1.0f}
+			                    : highlighted ? D2D1_COLOR_F{ 0.1f, 0.9f, 1.0f, 1.0f }
 			                                  : style.m_strokeColor;
 
 			const float width = selected ? (std::max)(style.m_strokeWidth, selectedMinStrokeWidthDip)
@@ -266,7 +266,7 @@ namespace D3D11ImageView
 		}
 
 		// 원본 이미지 좌표로 변환한 마우스 좌표로 HitTest 수행
-		const Core::ShapeType::Point2d point{imagePoint.m_x, imagePoint.m_y};
+		const Core::ShapeType::Point2d point{ imagePoint.m_x, imagePoint.m_y };
 
 		// 나중에 그린 ROI부터 검사해 가장 위의 항목을 우선한다.
 		for (auto iterator = m_items.rbegin(); iterator != m_items.rend(); ++iterator)
@@ -420,10 +420,10 @@ namespace D3D11ImageView
 		{
 			const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
 
-			for (double sign : {-1.0, 1.0})
+			for (double sign : { -1.0, 1.0 })
 			{
-				DrawSelectionHandle(frame, {e.x + sign * c * e.radiusX, e.y + sign * s * e.radiusX});
-				DrawSelectionHandle(frame, {e.x - sign * s * e.radiusY, e.y + sign * c * e.radiusY});
+				DrawSelectionHandle(frame, { e.x + sign * c * e.radiusX, e.y + sign * s * e.radiusX });
+				DrawSelectionHandle(frame, { e.x - sign * s * e.radiusY, e.y + sign * c * e.radiusY });
 			}
 		}
 
@@ -454,10 +454,10 @@ namespace D3D11ImageView
 
 		if (selected)
 		{
-			DrawSelectionHandle(frameContext, {rectangle.left, rectangle.top});
-			DrawSelectionHandle(frameContext, {rectangle.right, rectangle.top});
-			DrawSelectionHandle(frameContext, {rectangle.right, rectangle.bottom});
-			DrawSelectionHandle(frameContext, {rectangle.left, rectangle.bottom});
+			DrawSelectionHandle(frameContext, { rectangle.left, rectangle.top });
+			DrawSelectionHandle(frameContext, { rectangle.right, rectangle.top });
+			DrawSelectionHandle(frameContext, { rectangle.right, rectangle.bottom });
+			DrawSelectionHandle(frameContext, { rectangle.left, rectangle.bottom });
 		}
 
 		return S_OK;
@@ -506,7 +506,7 @@ namespace D3D11ImageView
 
 			for (std::size_t index = 0; index < polygonView.Size(); ++index)
 			{
-				DrawSelectionHandle(frameContext, {points[index].x, points[index].y}, m_edit.m_vertex == index);
+				DrawSelectionHandle(frameContext, { points[index].x, points[index].y }, m_edit.m_vertex == index);
 			}
 		}
 
@@ -533,16 +533,18 @@ namespace D3D11ImageView
 		constexpr double handleSizeDip = 7.0;
 		const double halfSize = handleSizeDip * frameContext.m_dpiScale * 0.5;
 
-		const Core::ShapeType::Rect2d bounds{center.m_x - halfSize,
-		    center.m_y - halfSize,
-		    center.m_x + halfSize,
-		    center.m_y + halfSize};
+		const Core::ShapeType::Rect2d bounds{
+			center.m_x - halfSize,
+			center.m_y - halfSize,
+			center.m_x + halfSize,
+			center.m_y + halfSize,
+		};
 
-		constexpr D2D1_COLOR_F fillColor{1.0f, 1.0f, 1.0f, 1.0f};
+		constexpr D2D1_COLOR_F fillColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 
-		constexpr D2D1_COLOR_F borderColor{0.1f, 0.1f, 0.1f, 1.0f};
+		constexpr D2D1_COLOR_F borderColor{ 0.1f, 0.1f, 0.1f, 1.0f };
 
-		m_brush->SetColor(active ? D2D1_COLOR_F{1.0f, 0.45f, 0.0f, 1.0f} : fillColor);
+		m_brush->SetColor(active ? D2D1_COLOR_F{ 1.0f, 0.45f, 0.0f, 1.0f } : fillColor);
 
 		ShapeDrawing::FillRectangle(frameContext, bounds, CoordinateSpace::View, *m_brush.Get());
 

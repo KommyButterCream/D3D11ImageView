@@ -40,7 +40,7 @@ namespace D3D11ImageView
 
 		m_zoom = (std::min)(horizontalZoom, verticalZoom);
 
-		m_center = {m_imageWidth * 0.5, m_imageHeight * 0.5};
+		m_center = { m_imageWidth * 0.5, m_imageHeight * 0.5 };
 
 		return true;
 	}
@@ -54,7 +54,7 @@ namespace D3D11ImageView
 
 		m_zoom = 1.0;
 
-		m_center = {m_imageWidth * 0.5, m_imageHeight * 0.5};
+		m_center = { m_imageWidth * 0.5, m_imageHeight * 0.5 };
 
 		return true;
 	}
@@ -110,7 +110,7 @@ namespace D3D11ImageView
 		}
 
 		// 이미지가 드래그 방향으로 움직이도록 중심은 반대 방향으로 이동
-		const Point2D nextCenter{m_center.m_x - viewDelta.m_x / m_zoom, m_center.m_y - viewDelta.m_y / m_zoom};
+		const Point2D nextCenter{ m_center.m_x - viewDelta.m_x / m_zoom, m_center.m_y - viewDelta.m_y / m_zoom };
 
 		if (!std::isfinite(nextCenter.m_x) || !std::isfinite(nextCenter.m_y))
 		{

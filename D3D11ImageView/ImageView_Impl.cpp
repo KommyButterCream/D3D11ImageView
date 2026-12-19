@@ -1,4 +1,4 @@
-﻿#include "ImageView_Impl.h"
+#include "ImageView_Impl.h"
 
 #include <atomic>   // for std::memory_order_relaxed
 #include <cmath>    // for std::isfinite
@@ -96,7 +96,7 @@ namespace D3D11ImageView
 		        sharedHandle,        // 호출자가 소유한 원본 핸들
 		        process,             // 복제 핸들을 사용할 프로세스
 		        &duplicatedHandle,   // 복제 결과
-		        0,		           // SAME_ACCESS 사용 시 무시됨
+		        0,             // SAME_ACCESS 사용 시 무시됨
 		        FALSE,               // 자식 프로세스에 상속하지 않음
 		        DUPLICATE_SAME_ACCESS))
 		{
@@ -383,7 +383,7 @@ namespace D3D11ImageView
 			return ready;
 		}
 
-		Point2D point{-1, -1};
+		Point2D point{ -1, -1 };
 		POINT cursor{};
 
 		if (enabled && m_inputEnabled && GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window &&
@@ -412,7 +412,7 @@ namespace D3D11ImageView
 			return ready;
 		}
 
-		for (float value : {color.r, color.g, color.b, color.a})
+		for (float value : { color.r, color.g, color.b, color.a })
 		{
 			if (!(value >= 0 && value <= 1))
 			{
@@ -941,7 +941,7 @@ namespace D3D11ImageView
 		{
 			RenderCommand command(RenderCommand::Type::SetImage);
 			auto& image = command.Image();
-			image.m_size = {width, height};
+			image.m_size = { width, height };
 			image.m_stride = stride;
 			image.m_format = format;
 

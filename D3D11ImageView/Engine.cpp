@@ -1,4 +1,4 @@
-﻿#include "Engine.h"
+#include "Engine.h"
 
 #include "FrameContext.h"
 #include "ImageLayer.h"
@@ -362,7 +362,7 @@ namespace D3D11ImageView
 
 	HRESULT Engine::Render()
 	{
-		constexpr float clearColor[] = {24.0f / 255.0f, 25.0f / 255.0f, 28.0f / 255.0f, 1.0f};
+		constexpr float clearColor[] = { 24.0f / 255.0f, 25.0f / 255.0f, 28.0f / 255.0f, 1.0f };
 		HRESULT result = m_renderEngine.Clear(clearColor);
 
 		if (FAILED(result))
@@ -377,13 +377,15 @@ namespace D3D11ImageView
 			return E_FAIL;
 		}
 
-		const FrameContext frameContext{*m_renderEngine.GetImmediateContext(),
-		    m_camera,
-		    m_renderEngine.GetWidth(),
-		    m_renderEngine.GetHeight(),
-		    *m_renderEngine.GetD2DContext(),
-		    *m_renderEngine.GetWriteFactory(),
-		    static_cast<float>(dpi) / 96.0f};
+		const FrameContext frameContext{
+			*m_renderEngine.GetImmediateContext(),
+			m_camera,
+			m_renderEngine.GetWidth(),
+			m_renderEngine.GetHeight(),
+			*m_renderEngine.GetD2DContext(),
+			*m_renderEngine.GetWriteFactory(),
+			static_cast<float>(dpi) / 96.0f,
+		};
 
 		for (const auto& layer : m_layers)
 		{
@@ -563,7 +565,7 @@ namespace D3D11ImageView
 	{
 		if (m_imageLayer == nullptr)
 		{
-			return {frame, FrameReturnReason::Failed, E_UNEXPECTED};
+			return { frame, FrameReturnReason::Failed, E_UNEXPECTED };
 		}
 
 		return m_imageLayer->DiscardTextureFrame(frame, reason);

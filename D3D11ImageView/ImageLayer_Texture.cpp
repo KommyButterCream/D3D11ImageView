@@ -445,7 +445,7 @@ namespace D3D11ImageView
 			return result;
 		}
 
-		m_copyTexture = {description, std::move(copiedTexture), std::move(imageSRV)};
+		m_copyTexture = { description, std::move(copiedTexture), std::move(imageSRV) };
 
 		return S_OK;
 	}

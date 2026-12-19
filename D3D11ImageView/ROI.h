@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "ROITypes.h"
 #include <ShapeType/Point2.h>

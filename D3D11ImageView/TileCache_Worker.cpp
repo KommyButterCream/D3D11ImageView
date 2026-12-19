@@ -1,4 +1,4 @@
-﻿#include "TileCache.h"
+#include "TileCache.h"
 
 #include <Windows.h> // for SetEvent, GetLastError, HRESULT_FROM_WIN32
 
@@ -138,7 +138,7 @@ namespace D3D11ImageView
 					}
 
 					// 이미지가 없는 경우 LOD 이미지 새롭게 추가
-					m_lodImages.push_back({std::move(result.m_image)});
+					m_lodImages.push_back({ std::move(result.m_image) });
 					changed = true;
 				}
 				else
@@ -259,14 +259,14 @@ namespace D3D11ImageView
 		m_pendingLodRequest.reset();
 		m_activeLodGeneration = 0;
 		m_activeLodTargetLevel = 0;
-		m_activeLodStopSource = std::stop_source{std::nostopstate};
+		m_activeLodStopSource = std::stop_source{ std::nostopstate };
 		m_completedLods.clear();
 	}
 
 	void TileCache::CancelLodWork() noexcept
 	{
 		std::vector<LodBuildResult> canceled;
-		std::stop_source activeStopSource{std::nostopstate};
+		std::stop_source activeStopSource{ std::nostopstate };
 
 		{
 			std::lock_guard<std::mutex> lock(m_workerMutex);
@@ -291,7 +291,7 @@ namespace D3D11ImageView
 		std::uint32_t readyLevel = 0;
 		const bool targetReady = TryGetReadyLod(targetLevel, readyLevel) && readyLevel == targetLevel;
 
-		std::stop_source activeStopSource{std::nostopstate};
+		std::stop_source activeStopSource{ std::nostopstate };
 
 		{
 			std::lock_guard<std::mutex> lock(m_workerMutex);
@@ -331,7 +331,7 @@ namespace D3D11ImageView
 
 			while (WaitForLodRequest(stopToken, request))
 			{
-				std::stop_source activeStopSource{std::nostopstate};
+				std::stop_source activeStopSource{ std::nostopstate };
 
 				{
 					std::lock_guard<std::mutex> lock(m_workerMutex);

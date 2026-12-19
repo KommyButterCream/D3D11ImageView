@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // --- 프로젝트 헤더 --- //
 #include "Camera.h"
@@ -630,9 +630,9 @@ namespace D3D11ImageView
 
 		struct PointerOverlay
 		{
-			Point2D m_inspectorPoint{-1, -1};
-			Point2D m_crosshairPoint{-1, -1};
-			D2D1_COLOR_F m_crosshairColor{0.0f, 1.0f, 1.0f, 0.85f};
+			Point2D m_inspectorPoint{ -1, -1 };
+			Point2D m_crosshairPoint{ -1, -1 };
+			D2D1_COLOR_F m_crosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
 			bool m_crosshairEnabled = false;
 		};
 
@@ -711,12 +711,12 @@ namespace D3D11ImageView
 		RenderErrorCallback m_renderErrorCallback = nullptr;
 		void* m_renderErrorUserData = nullptr;
 
-		std::atomic<bool> m_renderActive{false};
-		std::atomic<HRESULT> m_asyncResult{S_OK};
-		std::atomic<HRESULT> m_lastCommandError{S_OK};
+		std::atomic<bool> m_renderActive{ false };
+		std::atomic<HRESULT> m_asyncResult{ S_OK };
+		std::atomic<HRESULT> m_lastCommandError{ S_OK };
 		// 대기 상태는 렌더 스레드 전용이며 누적 횟수만 외부에서 조회한다.
 		bool m_hasPendingVideoFrame = false;
-		std::atomic<std::uint64_t> m_presentedFrameCount{0};
+		std::atomic<std::uint64_t> m_presentedFrameCount{ 0 };
 		HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
 		// 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.
 		std::jthread m_renderThread;
