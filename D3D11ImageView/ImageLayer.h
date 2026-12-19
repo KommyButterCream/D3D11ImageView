@@ -22,39 +22,13 @@ namespace D3D11ImageView
         ImageLayer() = default;
         ~ImageLayer() noexcept override;
 
+        // --- 초기화 및 렌더링 --- //
         HRESULT Initialize(ID3D11Device& device) override;
-        HRESULT Render(const FrameContext& frameContext) override;
+        HRESULT Render(const FrameContext& frame) override;
         void Shutdown() noexcept override;
 
-        [[nodiscard]] HRESULT SetLodWakeEvent(HANDLE wakeEvent) noexcept;
-
-        [[nodiscard]] HRESULT CollectLodResults(bool& changed) noexcept;
-
-        [[nodiscard]] bool HasPendingTileUploads() const noexcept
-        {
-            return IsVisible() && m_tileCache.HasImage() && m_hasPendingTileUploads;
-        }
-
-        HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
-
-        HRESULT SetImageSharedTexture(ID3D11DeviceContext& context, HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
-
-        HRESULT RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept;
-
-        [[nodiscard]] FrameReturnInfo CopyTextureFrame(ID3D11DeviceContext& context, const SharedFrameId& frame) noexcept;
-
-        [[nodiscard]] FrameReturnInfo DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept;
-
-        [[nodiscard]] HRESULT GetPoolSyncError() const noexcept { return m_poolSyncError; }
-        HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
-
-        void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
-        {
-            m_tileCache.SetCpuLodBudgetBytes(bytes);
-        }
-
+        // --- CPU 이미지 입력 --- //
         HRESULT SetOwnedImage(ImageData image);
-        SharedImage OriginalImage() const noexcept;
 
         HRESULT SetImageBGRA8(
             std::uint32_t width,
@@ -70,9 +44,57 @@ namespace D3D11ImageView
 
         void ClearImage() noexcept;
 
+        // --- 외부 텍스처 입력 --- //
+        HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
+
+        HRESULT SetImageSharedTexture(
+            ID3D11DeviceContext& context,
+            HANDLE sharedHandle,
+            UINT64 acquireKey,
+            UINT64 releaseKey);
+
+        // --- 공유 텍스처 풀 --- //
+        HRESULT RegisterTexturePool(
+            std::uint64_t poolGeneration,
+            std::span<const TexturePoolSlot> slots,
+            TextureHandleKind kind) noexcept;
+
+        HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
+
+        [[nodiscard]] FrameReturnInfo CopyTextureFrame(
+            ID3D11DeviceContext& context,
+            const SharedFrameId& frame) noexcept;
+
+        [[nodiscard]] FrameReturnInfo DiscardTextureFrame(
+            const SharedFrameId& frame,
+            FrameReturnReason reason) noexcept;
+
+        [[nodiscard]] HRESULT GetPoolSyncError() const noexcept
+        {
+            return m_pool.m_syncError;
+        }
+
+        // --- LOD 및 캐시 --- //
+        [[nodiscard]] HRESULT SetLodWakeEvent(HANDLE wakeEvent) noexcept;
+
+        [[nodiscard]] HRESULT CollectLodResults(bool& changed) noexcept;
+
+        [[nodiscard]] bool HasPendingTileUploads() const noexcept
+        {
+            return IsVisible() && m_tileCache.HasImage() && m_lod.m_hasPendingUploads;
+        }
+
+        void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+        {
+            m_tileCache.SetCpuLodBudgetBytes(bytes);
+        }
+
+        // --- 이미지 조회 --- //
+        [[nodiscard]] SharedImage OriginalImage() const noexcept;
+
         [[nodiscard]] bool HasImage() const noexcept
         {
-            return m_tileCache.HasImage() || m_imageSRV.Get() != nullptr;
+            return m_tileCache.HasImage() || m_imageTexture.m_srv.Get() != nullptr;
         }
 
         bool TryReadPixel(Point2D point, PixelSample& pixel) const noexcept
@@ -97,8 +119,85 @@ namespace D3D11ImageView
         }
 
     private:
-        // 내부 검증에서만 LOD 선택 상태를 관찰한다.
+        // 내부 검증에서만 등록 슬롯과 LOD 선택 상태에 접근한다.
         friend struct ImageLayerTestAccess;
+
+        // --- 렌더링 자원 및 셰이더 입력 --- //
+        // 타일 경계를 확인할 때만 true로 설정한다.
+        static constexpr bool renderWireFrame = true;
+
+        struct RenderResources
+        {
+            Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
+            Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
+            Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
+            Microsoft::WRL::ComPtr<ID3D11PixelShader> m_wirePixelShader;
+            Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
+            Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
+            Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
+            Microsoft::WRL::ComPtr<ID3D11SamplerState> m_sampler;
+        };
+
+        struct Vertex
+        {
+            float m_x;
+            float m_y;
+            float m_u;
+            float m_v;
+        };
+
+        struct ImageTransform
+        {
+            // 화면에서 그릴 위치와 크기
+            float m_scaleX;
+            float m_scaleY;
+            float m_offsetX;
+            float m_offsetY;
+
+            // 텍스처에서 사용할 부분
+            float m_uvScaleX;
+            float m_uvScaleY;
+            float m_uvOffsetX;
+            float m_uvOffsetY;
+        };
+
+        // HLSL의 float2 네 개와 동일한 메모리 배치를 유지한다.
+        static_assert(sizeof(ImageTransform) == 32);
+
+        struct ImageRegion
+        {
+            Point2D m_topLeft;
+            Point2D m_bottomRight;
+            float m_uvScaleX = 1.0f;
+            float m_uvScaleY = 1.0f;
+            float m_uvOffsetX = 0.0f;
+            float m_uvOffsetY = 0.0f;
+        };
+
+        // --- 타일 표시 상태 --- //
+        struct LodState
+        {
+            std::optional<std::uint32_t> m_selected;  // 배율로 결정한 목표
+            std::optional<std::uint32_t> m_displayed; // 실제로 그릴 단계
+            std::optional<std::uint32_t> m_fallback;  // 빠른 줌아웃을 위한 저해상도 단계
+            bool m_hasPendingUploads = false;
+        };
+
+        struct TileFrame;
+
+        // --- 외부 텍스처 및 공유 풀 --- //
+        struct ImageTexture
+        {
+            D3D11_TEXTURE2D_DESC m_desc{};
+            Microsoft::WRL::ComPtr<ID3D11Texture2D> m_texture;
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_srv;
+
+            [[nodiscard]] bool Matches(const D3D11_TEXTURE2D_DESC& desc) const noexcept
+            {
+                return m_texture && m_desc.Width == desc.Width &&
+                    m_desc.Height == desc.Height && m_desc.Format == desc.Format;
+            }
+        };
 
         struct RegisteredTextureSlot
         {
@@ -109,29 +208,18 @@ namespace D3D11ImageView
             std::uint64_t m_releaseKey = 0;
         };
 
-        FrameReturnInfo ProcessTextureFrame(ID3D11DeviceContext* context,
-            const SharedFrameId& frame, FrameReturnReason reason) noexcept;
+        struct TexturePool
+        {
+            std::vector<RegisteredTextureSlot> m_slots;
+            D3D11_TEXTURE2D_DESC m_desc{};
+            std::uint64_t m_generation = 0;
+            HRESULT m_syncError = S_OK;
+        };
 
-        // context가 nullptr이면 복사 없이 공유 접근 권한만 반환한다.
-        HRESULT ProcessSharedTexture(ID3D11DeviceContext* context,
-            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc,
-            IDXGIKeyedMutex& keyedMutex,
-            UINT64 acquireKey, UINT64 releaseKey, HRESULT* poolSyncError = nullptr) noexcept;
-
-        HRESULT OpenSharedTexture(HANDLE sharedHandle, TextureHandleKind kind,
-            Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture, D3D11_TEXTURE2D_DESC& description);
-
-        [[nodiscard]] bool IsCopyContextValid(ID3D11DeviceContext& context) const noexcept;
-        HRESULT CopyImageTexture(ID3D11DeviceContext& context,
-            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
-
-        HRESULT PrepareTextureCopy(ID3D11DeviceContext& context,
-            ID3D11Texture2D& texture, const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
-        void CommitTextureCopy() noexcept;
-        void ClearTexturePool() noexcept;
-
-        // 화면 배율에 맞는 기본 LOD를 구한다. 픽셀이나 GPU 자원은 생성하지 않는다.
-        [[nodiscard]] std::uint32_t SelectLod(double zoom) noexcept;
+    private:
+        // --- 초기화 및 CPU 이미지 입력 --- //
+        static HRESULT CreateShadersAndLayout(ID3D11Device& device, RenderResources& resources);
+        static HRESULT CreateBuffersAndSampler(ID3D11Device& device, RenderResources& resources);
 
         HRESULT UploadImage(
             std::uint32_t width,
@@ -140,48 +228,78 @@ namespace D3D11ImageView
             std::span<const std::uint8_t> pixels,
             DXGI_FORMAT format);
 
+        // --- 공통 렌더링 --- //
+        [[nodiscard]] ID3D11PixelShader* ImagePixelShader() const noexcept;
+        void BindPipeline(ID3D11DeviceContext& context) const noexcept;
+        void RenderTexture(const FrameContext& frame) const noexcept;
+        void DrawImageRegion(
+            const FrameContext& frame,
+            ID3D11ShaderResourceView* imageView,
+            const ImageRegion& region) const noexcept;
+        void DrawWireFrame(const FrameContext& frame, const ImageTransform& transform) const noexcept;
+
+        // --- 타일 준비 및 표시 --- //
+        HRESULT RenderTiles(const FrameContext& frame);
+        [[nodiscard]] std::uint32_t SelectLod(double zoom) noexcept;
+        [[nodiscard]] bool TryGetVisibleTileRange(
+            const TileFrame& tiles,
+            std::uint32_t level,
+            TileCache::LodSize& size,
+            TileCache::TileRange& range) const noexcept;
+        HRESULT PrepareVisibleTiles(TileFrame& tiles, std::uint32_t level, bool& complete);
+        HRESULT DrawVisibleTiles(const FrameContext& frame, const TileFrame& tiles, std::uint32_t level);
+
+        // --- 텍스처 복사 및 동기화 --- //
+        FrameReturnInfo ProcessTextureFrame(
+            ID3D11DeviceContext* context,
+            const SharedFrameId& frame,
+            FrameReturnReason reason) noexcept;
+
+        // context가 nullptr이면 복사 없이 공유 접근 권한만 반환한다.
+        HRESULT ProcessSharedTexture(
+            ID3D11DeviceContext* context,
+            ID3D11Texture2D& texture,
+            const D3D11_TEXTURE2D_DESC& sourceDesc,
+            IDXGIKeyedMutex& keyedMutex,
+            UINT64 acquireKey,
+            UINT64 releaseKey,
+            HRESULT* poolSyncError = nullptr) noexcept;
+
+        HRESULT OpenSharedTexture(
+            HANDLE sharedHandle,
+            TextureHandleKind kind,
+            Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture,
+            D3D11_TEXTURE2D_DESC& description);
+
+        [[nodiscard]] bool IsCopyContextValid(ID3D11DeviceContext& context) const noexcept;
+        HRESULT CopyImageTexture(
+            ID3D11DeviceContext& context,
+            ID3D11Texture2D& texture,
+            const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
+
+        HRESULT PrepareTextureCopy(
+            ID3D11DeviceContext& context,
+            ID3D11Texture2D& texture,
+            const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
+        void CommitTextureCopy() noexcept;
+
     private:
-        // 초기화에 사용한 장치의 참조를 보관해 이후 이미지 업로드에 사용한다.
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+        RenderResources m_resources;
 
-        // 렌더 스레드에서만 접근하는 등록된 GPU 리소스다.
-        std::vector<RegisteredTextureSlot> m_poolSlots;
-        std::uint64_t m_poolGeneration = 0;
-        HRESULT m_poolSyncError = S_OK;
-        D3D11_TEXTURE2D_DESC m_poolTextureDesc{};
-
-        Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_grayPixelShader;
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_wirePixelShader;
-
-        Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
-        Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
-        Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
-
-        TileCache m_tileCache;
-        std::optional<std::uint32_t> m_selectedLod;
-        // 목표와 별개로 화면에 실제 표시하는 단계다. GPU 준비가 끝나야 교체한다.
-        std::optional<std::uint32_t> m_displayedLod;
-        // 빠른 줌아웃에 대비해 준비된 저해상도 단계 하나를 유지한다.
-        std::optional<std::uint32_t> m_fallbackLod;
-
-        // 이번 렌더링에서 예산 때문에 미룬 GPU 타일이 있는지 나타낸다.
-        bool m_hasPendingTileUploads = false;
-
-        // 입력 풀과 독립적으로 마지막 복사본을 유지한다.
-        // 표시 영역과 실제 복사 대상의 크기는 다를 수 있다.
-        // 공유 키 반환이 성공하기 전에는 현재 화면용 텍스처를 덮어쓰지 않는다.
-        D3D11_TEXTURE2D_DESC m_copyDesc{};
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_copyTexture;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_copySRV;
-        D3D11_TEXTURE2D_DESC m_imageTextureDesc{};
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_imageTexture;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_imageSRV;
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> m_imageSampler;
-
+        // 입력 방식에 관계없이 현재 표시하는 이미지의 정보다.
         DXGI_FORMAT m_imageFormat = DXGI_FORMAT_UNKNOWN;
         std::uint32_t m_imageWidth = 0;
         std::uint32_t m_imageHeight = 0;
+
+        TileCache m_tileCache;
+        LodState m_lod;
+
+        // 공유 키 반환에 성공하기 전까지 복사 대상과 현재 화면을 분리한다.
+        ImageTexture m_imageTexture;
+        ImageTexture m_copyTexture;
+
+        // 풀을 해제해도 마지막으로 표시한 복사본은 유지한다.
+        TexturePool m_pool;
     };
 }

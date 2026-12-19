@@ -165,6 +165,9 @@
     <ClCompile Include="CameraAnimation.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
+    <ClCompile Include="ImageLayer_Render.cpp" />
+    <ClCompile Include="ImageLayer_Tile.cpp" />
+    <ClCompile Include="ImageLayer_Texture.cpp" />
     <ClCompile Include="ROI.cpp" />
     <ClCompile Include="ROILayer.cpp" />
     <ClCompile Include="UILayer.cpp" />
