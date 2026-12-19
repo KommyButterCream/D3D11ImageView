@@ -1,9 +1,11 @@
 ﻿#pragma once
 
 #include "ImageData.h"
+
 #include <wincodec.h>
 #include <wrl/client.h>
-#include <cstdint> // for std::uint64_t
+
+#include <cstdint>    // for std::uint64_t
 #include <stop_token> // for std::stop_token
 
 namespace D3D11ImageView

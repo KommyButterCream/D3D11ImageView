@@ -1,17 +1,18 @@
 ﻿#include "ImageView_Impl.h"
 
 #include <windowsx.h> // for GET_X_LPARAM, GET_Y_LPARAM, GET_WHEEL_DELTA_WPARAM
-#include <cmath>      // for std::pow, std::abs
-#include <new>        // for std::bad_alloc, std::nothrow
+
+#include <cmath>   // for std::pow, std::abs
+#include <new>     // for std::bad_alloc, std::nothrow
 #include <utility> // for std::move
 
 namespace D3D11ImageView
 {
-
     namespace
     {
         // 메뉴의 확대·축소 한 번은 마우스 휠 한 칸과 같다.
         constexpr double ZoomStep = 1.15;
+        constexpr UINT_PTR InspectorTimer = 0x4950;
     }
 
     // --- 입력 · 팬 상태 --- //
@@ -25,7 +26,7 @@ namespace D3D11ImageView
         }
     }
 
-	void ImageView_Impl::CancelInteraction() noexcept
+    void ImageView_Impl::CancelInteraction() noexcept
     {
         CloseMenu();
         ReleaseEditCapture();
@@ -42,21 +43,21 @@ namespace D3D11ImageView
             }
         }
 
-		StopPan();
+        StopPan();
 
-		if (FAILED(CheckReady()))
-		{
-			return;
-		}
+        if (FAILED(CheckReady()))
+        {
+            return;
+        }
 
-		RenderCommand command(RenderCommand::Type::StopAnimation);
+        RenderCommand command(RenderCommand::Type::StopAnimation);
 
-		const HRESULT result = PostRenderCommand(std::move(command));
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
-	}
+        const HRESULT result = PostRenderCommand(std::move(command));
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
+    }
 
     void ImageView_Impl::UpdatePan(POINT current)
     {
@@ -79,19 +80,12 @@ namespace D3D11ImageView
             m_pan.m_state = PanInput::State::Dragging;
         }
 
-        const Point2D delta
-        {
-            static_cast<double>(current.x) - m_pan.m_lastPosition.x,
-            static_cast<double>(current.y) - m_pan.m_lastPosition.y
-        };
+        const Point2D delta{static_cast<double>(current.x) - m_pan.m_lastPosition.x,
+            static_cast<double>(current.y) - m_pan.m_lastPosition.y};
 
         m_pan.m_lastPosition = current;
 
-        m_pan.m_velocity.AddSample(
-            {
-                static_cast<double>(current.x),
-                static_cast<double>(current.y)
-            });
+        m_pan.m_velocity.AddSample({static_cast<double>(current.x), static_cast<double>(current.y)});
 
         if (delta.m_x == 0.0 && delta.m_y == 0.0)
         {
@@ -106,9 +100,7 @@ namespace D3D11ImageView
         }
     }
 
-    // --- 픽셀 정보 --- //
-    constexpr UINT_PTR InspectorTimer = 0x4950;
-
+    // --- 포인터 표시 · 컨텍스트 메뉴 --- //
     Point2D ImageView_Impl::TrackPointer(POINT cursor) const noexcept
     {
         // 캡처 중에는 창 밖에서도 이동 메시지가 들어온다.
@@ -116,13 +108,13 @@ namespace D3D11ImageView
 
         if (!GetClientRect(m_window, &bounds) || !PtInRect(&bounds, cursor))
         {
-            return { -1, -1 };
+            return {-1, -1};
         }
 
-        TRACKMOUSEEVENT tracking{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0 };
+        TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_window, 0};
         TrackMouseEvent(&tracking);
 
-        return { static_cast<double>(cursor.x), static_cast<double>(cursor.y) };
+        return {static_cast<double>(cursor.x), static_cast<double>(cursor.y)};
     }
 
     void ImageView_Impl::UpdateInspector(Point2D point)
@@ -159,36 +151,23 @@ namespace D3D11ImageView
         m_pointer.m_inspectorPoint = point;
     }
 
-    // --- 컨텍스트 메뉴 --- //
-    void ImageView_Impl::PostMenu(UI::MenuAction action, int index, Point2D point)
+    void ImageView_Impl::UpdateCrosshair(Point2D point)
     {
-        RenderCommand command(RenderCommand::Type::MenuInput);
-        auto& overlay = command.Overlay();
-        // 열기 명령만 목록을 소유한다. 콜백과 사용자 포인터는 UI 스레드에 남긴다.
-        if (action == UI::MenuAction::Open)
+        if (!m_pointer.m_crosshairEnabled)
         {
-            overlay.m_layout.reset(new (std::nothrow) UI::MenuLayout(m_menu.m_layout));
-
-            if (!overlay.m_layout)
-            {
-                m_lastResult = E_OUTOFMEMORY;
-                m_menu.SetOpen(false);
-                StopPan();
-
-                return;
-            }
+            return;
         }
 
-        overlay.m_action = action;
-        overlay.m_index = index;
-        overlay.m_point = point;
-        const HRESULT result = PostRenderCommand(std::move(command));
+        if (point.m_x == m_pointer.m_crosshairPoint.m_x && point.m_y == m_pointer.m_crosshairPoint.m_y)
+        {
+            return;
+        }
+
+        const HRESULT result = PostCrosshair(point, m_pointer.m_crosshairColor);
 
         if (FAILED(result))
         {
             m_lastResult = result;
-            m_menu.SetOpen(false);
-            StopPan();
         }
     }
 
@@ -204,7 +183,7 @@ namespace D3D11ImageView
             return;
         }
 
-        const Point2D position{ static_cast<double>(point.x), static_cast<double>(point.y) };
+        const Point2D position{static_cast<double>(point.x), static_cast<double>(point.y)};
 
         for (auto& entry : m_menu.m_layout.m_entries)
         {
@@ -323,9 +302,41 @@ namespace D3D11ImageView
         }
     }
 
+    void ImageView_Impl::PostMenu(UI::MenuAction action, int index, Point2D point)
+    {
+        RenderCommand command(RenderCommand::Type::MenuInput);
+        auto& overlay = command.Overlay();
+        // 열기 명령만 목록을 소유한다. 콜백과 사용자 포인터는 UI 스레드에 남긴다.
+        if (action == UI::MenuAction::Open)
+        {
+            overlay.m_layout.reset(new (std::nothrow) UI::MenuLayout(m_menu.m_layout));
+
+            if (!overlay.m_layout)
+            {
+                m_lastResult = E_OUTOFMEMORY;
+                m_menu.SetOpen(false);
+                StopPan();
+
+                return;
+            }
+        }
+
+        overlay.m_action = action;
+        overlay.m_index = index;
+        overlay.m_point = point;
+        const HRESULT result = PostRenderCommand(std::move(command));
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+            m_menu.SetOpen(false);
+            StopPan();
+        }
+    }
+
     Point2D ImageView_Impl::MenuPoint(LPARAM location) noexcept
     {
-        return { static_cast<double>(GET_X_LPARAM(location)), static_cast<double>(GET_Y_LPARAM(location)) };
+        return {static_cast<double>(GET_X_LPARAM(location)), static_cast<double>(GET_Y_LPARAM(location))};
     }
 
     void ImageView_Impl::HandleMenuKey(WPARAM key)
@@ -347,160 +358,187 @@ namespace D3D11ImageView
     }
 
     // --- 윈도우 수명 · 메시지 진입점 --- //
-	LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
-	{
+    LRESULT ImageView_Impl::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
+    {
         if (m_viewState == ViewState::Closing || m_viewState == ViewState::Closed)
         {
             return DefWindowProcW(m_window, message, wParam, lParam);
         }
 
-		// 표시 전용 창은 기본 확대·이동·선택을 처리하지 않는다.
-		if (!m_inputEnabled && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
-			message == WM_KEYDOWN))
-		{
-			return DefWindowProcW(m_window, message, wParam, lParam);
-		}
+        // 표시 전용 창은 기본 확대·이동·선택을 처리하지 않는다.
+        if (!m_inputEnabled && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || message == WM_KEYDOWN))
+        {
+            return DefWindowProcW(m_window, message, wParam, lParam);
+        }
 
-		switch (message)
-		{
-		case WM_PAINT: return OnPaint();
-		case WM_SIZE: return OnSize();
-		case WM_DPICHANGED_AFTERPARENT: return OnDpiChangedAfterParent();
-		case WM_WINDOWPOSCHANGED: return OnWindowPosChanged(wParam, lParam);
-		case WM_LBUTTONDOWN: return OnLButtonDown(lParam);
-        case WM_LBUTTONUP: return OnLButtonUp(lParam);
-        case WM_LBUTTONDBLCLK: return OnLButtonDown(lParam, true);
-        case WM_MBUTTONDOWN: return OnMButtonDown(wParam, lParam);
-		case WM_RBUTTONDBLCLK:
-		case WM_RBUTTONDOWN: return OnRButtonDown(lParam);
-		case WM_MOUSELEAVE: return OnMouseLeave();
-		case WM_MOUSEMOVE: return OnMouseMove(wParam, lParam);
-		case WM_RBUTTONUP: return OnRButtonUp(lParam);
-		case WM_CAPTURECHANGED: return OnCaptureChanged();
-		case WM_CANCELMODE: return OnCancelMode(wParam, lParam);
-		case WM_KILLFOCUS: return OnKillFocus(wParam, lParam);
-		case WM_SHOWWINDOW: return OnShowWindow(wParam, lParam);
-		case WM_MOUSEWHEEL: return OnMouseWheel(wParam, lParam);
-		case WM_KEYDOWN: return OnKeyDown(wParam, lParam);
-        case WM_KEYUP: return OnKeyUp(wParam, lParam);
-        case FileCompleted: return FinishFile(wParam);
-        case WM_TIMER: return OnTimer(wParam, lParam);
-		case WM_ERASEBKGND: return OnEraseBkgnd();
-		case WM_DESTROY: return OnDestroy();
-		default:
+        switch (message)
+        {
+        case WM_PAINT:
+            return OnPaint();
+        case WM_SIZE:
+            return OnSize();
+        case WM_DPICHANGED_AFTERPARENT:
+            return OnDpiChangedAfterParent();
+        case WM_WINDOWPOSCHANGED:
+            return OnWindowPosChanged(wParam, lParam);
+        case WM_LBUTTONDOWN:
+            return OnLButtonDown(lParam);
+        case WM_LBUTTONUP:
+            return OnLButtonUp(lParam);
+        case WM_LBUTTONDBLCLK:
+            return OnLButtonDown(lParam, true);
+        case WM_MBUTTONDOWN:
+            return OnMButtonDown(wParam, lParam);
+        case WM_RBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:
+            return OnRButtonDown(lParam);
+        case WM_MOUSELEAVE:
+            return OnMouseLeave();
+        case WM_MOUSEMOVE:
+            return OnMouseMove(wParam, lParam);
+        case WM_RBUTTONUP:
+            return OnRButtonUp(lParam);
+        case WM_CAPTURECHANGED:
+            return OnCaptureChanged();
+        case WM_CANCELMODE:
+            return OnCancelMode(wParam, lParam);
+        case WM_KILLFOCUS:
+            return OnKillFocus(wParam, lParam);
+        case WM_SHOWWINDOW:
+            return OnShowWindow(wParam, lParam);
+        case WM_MOUSEWHEEL:
+            return OnMouseWheel(wParam, lParam);
+        case WM_KEYDOWN:
+            return OnKeyDown(wParam, lParam);
+        case WM_KEYUP:
+            return OnKeyUp(wParam, lParam);
+        case FileCompleted:
+            return FinishFile(wParam);
+        case WM_TIMER:
+            return OnTimer(wParam, lParam);
+        case WM_ERASEBKGND:
+            return OnEraseBkgnd();
+        case WM_DESTROY:
+            return OnDestroy();
+        default:
             if (m_menu.m_open && message >= WM_MOUSEFIRST && message <= WM_MOUSELAST)
             {
                 return 0;
             }
 
             return DefWindowProcW(m_window, message, wParam, lParam);
-		}
-	}
+        }
+    }
 
-	LRESULT CALLBACK ImageView_Impl::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) noexcept
-	{
-		auto* self = reinterpret_cast<ImageView_Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    LRESULT CALLBACK ImageView_Impl::WindowProc(
+        HWND window,
+        UINT message,
+        WPARAM wParam,
+        LPARAM lParam) noexcept
+    {
+        auto* self = reinterpret_cast<ImageView_Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
 
-		if (message == WM_NCCREATE)
-		{
-			self = static_cast<ImageView_Impl*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        if (message == WM_NCCREATE)
+        {
+            self = static_cast<ImageView_Impl*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
 
-			SetLastError(ERROR_SUCCESS);
+            SetLastError(ERROR_SUCCESS);
 
-			if (!SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self)) && GetLastError() != ERROR_SUCCESS)
-			{
-				return FALSE;
-			}
+            if (!SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self)) &&
+                GetLastError() != ERROR_SUCCESS)
+            {
+                return FALSE;
+            }
 
-			self->m_window = window;
+            self->m_window = window;
 
-			return TRUE;
-		}
+            return TRUE;
+        }
 
-		if (!self)
-		{
-			return DefWindowProcW(window, message, wParam, lParam);
-		}
+        if (!self)
+        {
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
 
-		if (message == WM_NCDESTROY)
-		{
-			self->CleanupWindow();
-			SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-			self->m_window = nullptr;
+        if (message == WM_NCDESTROY)
+        {
+            self->CleanupWindow();
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            self->m_window = nullptr;
 
-			return DefWindowProcW(window, message, wParam, lParam);
-		}
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
 
-		try
-		{
-			return self->HandleMessage(message, wParam, lParam);
-		}
-		catch (const std::bad_alloc&)
-		{
-			self->RecordError(E_OUTOFMEMORY);
-		}
-		catch (...)
-		{
-			self->RecordError(E_FAIL);
-		}
+        try
+        {
+            return self->HandleMessage(message, wParam, lParam);
+        }
+        catch (const std::bad_alloc&)
+        {
+            self->RecordError(E_OUTOFMEMORY);
+        }
+        catch (...)
+        {
+            self->RecordError(E_FAIL);
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
     // --- 윈도우 메시지별 처리 --- //
-	LRESULT ImageView_Impl::OnPaint()
-	{
-		PAINTSTRUCT paint{};
+    LRESULT ImageView_Impl::OnPaint()
+    {
+        PAINTSTRUCT paint{};
 
-		BeginPaint(m_window, &paint);
-		EndPaint(m_window, &paint);
+        BeginPaint(m_window, &paint);
+        EndPaint(m_window, &paint);
 
-		if (FAILED(CheckReady()))
-		{
-			return 0;
-		}
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		const HRESULT result = RequestRender();
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
+        const HRESULT result = RequestRender();
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
-	LRESULT ImageView_Impl::OnSize()
-	{
+    LRESULT ImageView_Impl::OnSize()
+    {
         CloseMenu();
 
-		if (FAILED(CheckReady()))
-		{
-			return 0;
-		}
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		StopPan();
+        StopPan();
 
-		RECT bounds{};
-		if (!GetClientRect(m_window, &bounds))
-		{
-			m_lastResult = HRESULT_FROM_WIN32(GetLastError());
+        RECT bounds{};
+        if (!GetClientRect(m_window, &bounds))
+        {
+            m_lastResult = HRESULT_FROM_WIN32(GetLastError());
 
-			return 0;
-		}
+            return 0;
+        }
 
-		RenderCommand command(RenderCommand::Type::Resize);
-		auto& size = command.Control();
-		size.m_width = static_cast<UINT>(bounds.right);
-		size.m_height = static_cast<UINT>(bounds.bottom);
+        RenderCommand command(RenderCommand::Type::Resize);
+        auto& size = command.Control();
+        size.m_width = static_cast<UINT>(bounds.right);
+        size.m_height = static_cast<UINT>(bounds.bottom);
 
-		const HRESULT result = PostRenderCommand(std::move(command));
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
+        const HRESULT result = PostRenderCommand(std::move(command));
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
     LRESULT ImageView_Impl::OnDpiChangedAfterParent()
     {
@@ -519,22 +557,86 @@ namespace D3D11ImageView
         return 0;
     }
 
-	LRESULT ImageView_Impl::OnWindowPosChanged(WPARAM wParam, LPARAM lParam)
-	{
-		// 기본 처리가 발생시키는 WM_SIZE 등의 처리를 유지한다.
-		const LRESULT result = DefWindowProcW(m_window, WM_WINDOWPOSCHANGED, wParam, lParam);
+    LRESULT ImageView_Impl::OnWindowPosChanged(WPARAM wParam, LPARAM lParam)
+    {
+        // 기본 처리가 발생시키는 WM_SIZE 등의 처리를 유지한다.
+        const LRESULT result = DefWindowProcW(m_window, WM_WINDOWPOSCHANGED, wParam, lParam);
 
-		if (SUCCEEDED(CheckReady()))
-		{
-			const HRESULT renderResult = RequestRender();
-			if (FAILED(renderResult))
-			{
-				m_lastResult = renderResult;
-			}
-		}
+        if (SUCCEEDED(CheckReady()))
+        {
+            const HRESULT renderResult = RequestRender();
+            if (FAILED(renderResult))
+            {
+                m_lastResult = renderResult;
+            }
+        }
 
-		return result;
-	}
+        return result;
+    }
+
+    LRESULT ImageView_Impl::OnEditMouse(EditAction action, LPARAM lParam)
+    {
+        if (FAILED(CheckReady()) || (m_pan.IsActive() && action != EditAction::Leave) ||
+            (m_roiInput.m_mode == ROIEditMode::Select && action != EditAction::Hover && action != EditAction::Leave) ||
+            (action == EditAction::Up && !m_roiInput.m_captured))
+        {
+            return 0;
+        }
+
+        const UINT dpi = GetDpiForWindow(m_window);
+
+        if (!dpi)
+        {
+            return 0;
+        }
+
+        if (action == EditAction::Down)
+        {
+            SetCapture(m_window);
+
+            if (GetCapture() != m_window || FAILED(CheckReady()))
+            {
+                return 0;
+            }
+
+            m_roiInput.m_captured = true;
+        }
+
+        RenderCommand command(RenderCommand::Type::EditROI);
+        auto& motion = command.Motion();
+        motion.m_action = action;
+        motion.m_point = {static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam))};
+        motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
+
+        const HRESULT result = PostRenderCommand(std::move(command));
+
+        if (action == EditAction::Up || FAILED(result))
+        {
+            ReleaseEditCapture();
+        }
+
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
+
+        return 0;
+    }
+
+    void ImageView_Impl::ReleaseEditCapture() noexcept
+    {
+        if (!m_roiInput.m_captured)
+        {
+            return;
+        }
+
+        m_roiInput.m_captured = false;
+
+        if (GetCapture() == m_window)
+        {
+            ReleaseCapture();
+        }
+    }
 
     LRESULT ImageView_Impl::OnLButtonDown(LPARAM lParam, bool doubleClick)
     {
@@ -589,11 +691,7 @@ namespace D3D11ImageView
 
         RenderCommand command(RenderCommand::Type::SelectROIAt);
         auto& motion = command.Motion();
-        motion.m_point =
-        {
-            static_cast<double>(GET_X_LPARAM(lParam)),
-            static_cast<double>(GET_Y_LPARAM(lParam))
-        };
+        motion.m_point = {static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam))};
         motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
 
         const HRESULT result = PostRenderCommand(std::move(command));
@@ -604,21 +702,6 @@ namespace D3D11ImageView
         }
 
         return 0;
-    }
-
-    void ImageView_Impl::ReleaseEditCapture() noexcept
-    {
-        if (!m_roiInput.m_captured)
-        {
-            return;
-        }
-
-        m_roiInput.m_captured = false;
-
-        if (GetCapture() == m_window)
-        {
-            ReleaseCapture();
-        }
     }
 
     LRESULT ImageView_Impl::OnLButtonUp(LPARAM lParam)
@@ -655,53 +738,20 @@ namespace D3D11ImageView
         return 0;
     }
 
-    LRESULT ImageView_Impl::OnEditMouse(EditAction action, LPARAM lParam)
+    LRESULT ImageView_Impl::OnMouseLeave()
     {
-        if (FAILED(CheckReady()) || (m_pan.IsActive() && action != EditAction::Leave) ||
-            (m_roiInput.m_mode == ROIEditMode::Select && action != EditAction::Hover && action != EditAction::Leave) ||
-            (action == EditAction::Up && !m_roiInput.m_captured))
+        UpdateInspector({-1, -1});
+        UpdateCrosshair({-1, -1});
+
+        if (m_menu.m_open)
         {
+            m_menu.m_hover = -1;
+            PostMenu(UI::MenuAction::Hover);
+
             return 0;
         }
 
-        const UINT dpi = GetDpiForWindow(m_window);
-
-        if (!dpi)
-        {
-            return 0;
-        }
-
-        if (action == EditAction::Down)
-        {
-            SetCapture(m_window);
-
-            if (GetCapture() != m_window || FAILED(CheckReady()))
-            {
-                return 0;
-            }
-
-            m_roiInput.m_captured = true;
-        }
-
-        RenderCommand command(RenderCommand::Type::EditROI);
-        auto& motion = command.Motion();
-        motion.m_action = action;
-        motion.m_point = { static_cast<double>(GET_X_LPARAM(lParam)), static_cast<double>(GET_Y_LPARAM(lParam)) };
-        motion.m_dpiScale = static_cast<double>(dpi) / 96.0;
-
-        const HRESULT result = PostRenderCommand(std::move(command));
-
-        if (action == EditAction::Up || FAILED(result))
-        {
-            ReleaseEditCapture();
-        }
-
-        if (FAILED(result))
-        {
-            m_lastResult = result;
-        }
-
-        return 0;
+        return OnEditMouse(EditAction::Leave, 0);
     }
 
     LRESULT ImageView_Impl::OnRButtonDown(LPARAM lParam)
@@ -751,54 +801,18 @@ namespace D3D11ImageView
 
         m_pan.Reset();
         m_pan.m_state = PanInput::State::Pressed;
-        m_pan.m_lastPosition = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        m_pan.m_lastPosition = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         m_pan.m_velocity.AddSample(
-            { static_cast<double>(m_pan.m_lastPosition.x), static_cast<double>(m_pan.m_lastPosition.y) });
+            {static_cast<double>(m_pan.m_lastPosition.x), static_cast<double>(m_pan.m_lastPosition.y)});
 
         return 0;
     }
 
-    void ImageView_Impl::UpdateCrosshair(Point2D point)
-    {
-        if (!m_pointer.m_crosshairEnabled)
-        {
-            return;
-        }
-
-        if (point.m_x == m_pointer.m_crosshairPoint.m_x && point.m_y == m_pointer.m_crosshairPoint.m_y)
-        {
-            return;
-        }
-
-        const HRESULT result = PostCrosshair(point, m_pointer.m_crosshairColor);
-
-        if (FAILED(result))
-        {
-            m_lastResult = result;
-        }
-    }
-
-    LRESULT ImageView_Impl::OnMouseLeave()
-    {
-        UpdateInspector({ -1, -1 });
-        UpdateCrosshair({ -1, -1 });
-
-        if (m_menu.m_open)
-        {
-            m_menu.m_hover = -1;
-            PostMenu(UI::MenuAction::Hover);
-
-            return 0;
-        }
-
-        return OnEditMouse(EditAction::Leave, 0);
-    }
-
     LRESULT ImageView_Impl::OnMouseMove(WPARAM wParam, LPARAM lParam)
     {
-        const POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         const auto point = TrackPointer(cursor);
-        UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{ -1, -1 });
+        UpdateInspector((wParam & MK_SHIFT) ? point : Point2D{-1, -1});
         UpdateCrosshair(point);
 
         if (m_menu.m_open)
@@ -847,7 +861,7 @@ namespace D3D11ImageView
             return 0;
         }
 
-        UpdatePan({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+        UpdatePan({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
 
         // 마지막 이동 명령 전달에 실패했다면 관성을 시작하지 않는다.
         if (!m_pan.IsActive())
@@ -866,7 +880,7 @@ namespace D3D11ImageView
 
             // 팬의 캡처를 그대로 메뉴에 넘겨 창 밖 클릭까지 받는다.
             m_pan.Reset();
-            OpenMenu({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+            OpenMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
 
             return 0;
         }
@@ -900,8 +914,8 @@ namespace D3D11ImageView
         return 0;
     }
 
-	LRESULT ImageView_Impl::OnMouseWheel(WPARAM wParam, LPARAM lParam)
-	{
+    LRESULT ImageView_Impl::OnMouseWheel(WPARAM wParam, LPARAM lParam)
+    {
         if (m_menu.m_open)
         {
             return 0;
@@ -912,92 +926,88 @@ namespace D3D11ImageView
             return 0;
         }
 
-		if (FAILED(CheckReady()))
-		{
-			return 0;
-		}
+        if (FAILED(CheckReady()))
+        {
+            return 0;
+        }
 
-		POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-		RECT bounds{};
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        RECT bounds{};
 
-		if (!ScreenToClient(m_window, &point))
-		{
-			m_lastResult = HRESULT_FROM_WIN32(GetLastError());
+        if (!ScreenToClient(m_window, &point))
+        {
+            m_lastResult = HRESULT_FROM_WIN32(GetLastError());
 
-			return 0;
-		}
+            return 0;
+        }
 
-		if (!GetClientRect(m_window, &bounds))
-		{
-			m_lastResult = HRESULT_FROM_WIN32(GetLastError());
+        if (!GetClientRect(m_window, &bounds))
+        {
+            m_lastResult = HRESULT_FROM_WIN32(GetLastError());
 
-			return 0;
-		}
+            return 0;
+        }
 
-		if (!PtInRect(&bounds, point))
-		{
-			return 0;
-		}
+        if (!PtInRect(&bounds, point))
+        {
+            return 0;
+        }
 
-		const double wheelSteps =
-			static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) /
-			WHEEL_DELTA;
+        const double wheelSteps = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
 
-		const double factor = std::pow(ZoomStep, wheelSteps);
+        const double factor = std::pow(ZoomStep, wheelSteps);
 
-		const HRESULT result = ZoomAt(
-			{ static_cast<double>(point.x), static_cast<double>(point.y) },
-			factor);
+        const HRESULT result = ZoomAt({static_cast<double>(point.x), static_cast<double>(point.y)}, factor);
 
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
-	LRESULT ImageView_Impl::OnCancelMode(WPARAM wParam, LPARAM lParam)
-	{
-        UpdateInspector({ -1, -1 });
+    LRESULT ImageView_Impl::OnCancelMode(WPARAM wParam, LPARAM lParam)
+    {
+        UpdateInspector({-1, -1});
 
-		CancelInteraction();
+        CancelInteraction();
 
-		return DefWindowProcW(m_window, WM_CANCELMODE, wParam, lParam);
-	}
+        return DefWindowProcW(m_window, WM_CANCELMODE, wParam, lParam);
+    }
 
-	LRESULT ImageView_Impl::OnKillFocus(WPARAM wParam, LPARAM lParam)
-	{
-        UpdateInspector({ -1, -1 });
+    LRESULT ImageView_Impl::OnKillFocus(WPARAM wParam, LPARAM lParam)
+    {
+        UpdateInspector({-1, -1});
 
-		CancelInteraction();
+        CancelInteraction();
 
-		return DefWindowProcW(m_window, WM_KILLFOCUS, wParam, lParam);
-	}
+        return DefWindowProcW(m_window, WM_KILLFOCUS, wParam, lParam);
+    }
 
-	LRESULT ImageView_Impl::OnShowWindow(WPARAM wParam, LPARAM lParam)
-	{
-		if (!wParam)
-		{
-            UpdateInspector({ -1, -1 });
-			CancelInteraction();
-		}
-		else if (m_viewState == ViewState::Running)
-		{
-			QueueRender();
-		}
+    LRESULT ImageView_Impl::OnShowWindow(WPARAM wParam, LPARAM lParam)
+    {
+        if (!wParam)
+        {
+            UpdateInspector({-1, -1});
+            CancelInteraction();
+        }
+        else if (m_viewState == ViewState::Running)
+        {
+            QueueRender();
+        }
 
-		return DefWindowProcW(m_window, WM_SHOWWINDOW, wParam, lParam);
-	}
+        return DefWindowProcW(m_window, WM_SHOWWINDOW, wParam, lParam);
+    }
 
-	LRESULT ImageView_Impl::OnKeyDown(WPARAM wParam, LPARAM lParam)
-	{
+    LRESULT ImageView_Impl::OnKeyDown(WPARAM wParam, LPARAM lParam)
+    {
         if (wParam == VK_SHIFT)
         {
             POINT cursor{};
-            const bool inside = GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window &&
-                ScreenToClient(m_window, &cursor);
-            UpdateInspector(inside ? TrackPointer(cursor) : Point2D{ -1, -1 });
+            const bool inside =
+                GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window && ScreenToClient(m_window, &cursor);
+            UpdateInspector(inside ? TrackPointer(cursor) : Point2D{-1, -1});
         }
 
         if (m_menu.m_open)
@@ -1029,12 +1039,12 @@ namespace D3D11ImageView
             return 0;
         }
 
-		if (FAILED(CheckReady()))
-		{
-			return DefWindowProcW(m_window, WM_KEYDOWN, wParam, lParam);
-		}
+        if (FAILED(CheckReady()))
+        {
+            return DefWindowProcW(m_window, WM_KEYDOWN, wParam, lParam);
+        }
 
-		HRESULT result = S_OK;
+        HRESULT result = S_OK;
 
         if (m_roiInput.m_mode != ROIEditMode::Select && !(lParam & (static_cast<LPARAM>(1) << 30)))
         {
@@ -1056,44 +1066,44 @@ namespace D3D11ImageView
             }
         }
 
-		if (wParam == 'F')
-		{
-			result = FitImage();
-		}
-		else if (wParam == '1' || wParam == VK_NUMPAD1)
-		{
-			result = ActualSize();
-		}
-		else if (wParam == 'V')
-		{
-			// 키를 누르고 있을 때 발생하는 자동 반복은 무시한다.
-			if (lParam & (static_cast<LPARAM>(1) << 30))
-			{
-				return 0;
-			}
+        if (wParam == 'F')
+        {
+            result = FitImage();
+        }
+        else if (wParam == '1' || wParam == VK_NUMPAD1)
+        {
+            result = ActualSize();
+        }
+        else if (wParam == 'V')
+        {
+            // 키를 누르고 있을 때 발생하는 자동 반복은 무시한다.
+            if (lParam & (static_cast<LPARAM>(1) << 30))
+            {
+                return 0;
+            }
 
-			RenderCommand command(RenderCommand::Type::ToggleImageVisible);
+            RenderCommand command(RenderCommand::Type::ToggleImageVisible);
 
-			result = PostRenderCommand(std::move(command));
-		}
-		else
-		{
-			return DefWindowProcW(m_window, WM_KEYDOWN, wParam, lParam);
-		}
+            result = PostRenderCommand(std::move(command));
+        }
+        else
+        {
+            return DefWindowProcW(m_window, WM_KEYDOWN, wParam, lParam);
+        }
 
-		if (FAILED(result))
-		{
-			m_lastResult = result;
-		}
+        if (FAILED(result))
+        {
+            m_lastResult = result;
+        }
 
-		return 0;
-	}
+        return 0;
+    }
 
     LRESULT ImageView_Impl::OnKeyUp(WPARAM wParam, LPARAM lParam)
     {
         if (wParam == VK_SHIFT)
         {
-            UpdateInspector({ -1, -1 });
+            UpdateInspector({-1, -1});
         }
 
         return DefWindowProcW(m_window, WM_KEYUP, wParam, lParam);
@@ -1113,21 +1123,21 @@ namespace D3D11ImageView
 
         if (!(GetAsyncKeyState(VK_SHIFT) & 0x8000))
         {
-            UpdateInspector({ -1, -1 });
+            UpdateInspector({-1, -1});
         }
 
         return 0;
     }
 
-	LRESULT ImageView_Impl::OnEraseBkgnd()
-	{
-		return 1;
-	}
+    LRESULT ImageView_Impl::OnEraseBkgnd()
+    {
+        return 1;
+    }
 
-	LRESULT ImageView_Impl::OnDestroy()
-	{
+    LRESULT ImageView_Impl::OnDestroy()
+    {
         CleanupWindow();
 
-		return 0;
-	}
+        return 0;
+    }
 }

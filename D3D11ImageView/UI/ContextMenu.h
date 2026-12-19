@@ -33,7 +33,11 @@ namespace D3D11ImageView::UI
         Custom
     };
 
-    enum class AfterSelect { Close, KeepOpen };
+    enum class AfterSelect
+    {
+        Close,
+        KeepOpen
+    };
 
     struct MenuEntry
     {
@@ -58,18 +62,15 @@ namespace D3D11ImageView::UI
     struct MenuLayout
     {
         // 구분선도 한 행이다. 기본 항목 뒤에 사용자 항목을 배치한다.
-        static constexpr MenuEntry BuiltIns[] =
-        {
-            { Command::Open, L"이미지 열기", L"Ctrl+O" },
-            { Command::Save, L"이미지 저장", L"Ctrl+S" },
-            { Command::Separator, L"" },
-            { Command::ZoomIn, L"확대", L"", AfterSelect::KeepOpen },
-            { Command::ZoomOut, L"축소", L"", AfterSelect::KeepOpen },
-            { Command::ActualSize, L"원본 크기 (1:1)", L"1", AfterSelect::KeepOpen },
-            { Command::FitImage, L"화면에 맞춤", L"F", AfterSelect::KeepOpen },
-            { Command::Separator, L"" },
-            { Command::Crosshair, L"십자선 표시" }
-        };
+        static constexpr MenuEntry BuiltIns[] = {{Command::Open, L"이미지 열기", L"Ctrl+O"},
+            {Command::Save, L"이미지 저장", L"Ctrl+S"},
+            {Command::Separator, L""},
+            {Command::ZoomIn, L"확대", L"", AfterSelect::KeepOpen},
+            {Command::ZoomOut, L"축소", L"", AfterSelect::KeepOpen},
+            {Command::ActualSize, L"원본 크기 (1:1)", L"1", AfterSelect::KeepOpen},
+            {Command::FitImage, L"화면에 맞춤", L"F", AfterSelect::KeepOpen},
+            {Command::Separator, L""},
+            {Command::Crosshair, L"십자선 표시"}};
 
         static constexpr int BuiltInCount = static_cast<int>(std::size(BuiltIns));
         static constexpr int MaxCustom = 8;
@@ -129,7 +130,11 @@ namespace D3D11ImageView::UI
         HRESULT PrepareShadow(ID2D1DeviceContext& context);
         HRESULT PrepareBackdrop(ID2D1DeviceContext& context, float x, float y);
         void DrawItem(ID2D1DeviceContext& context, int index);
-        void DrawIcon(ID2D1DeviceContext& context, Command command, float x, float y);
+        void DrawIcon(
+            ID2D1DeviceContext& context,
+            Command command,
+            float x,
+            float y);
 
         // 입력 위치만 화면 픽셀이다. 패널과 각 항목의 좌표는 DIP로 관리한다.
         Point2D m_position{};

@@ -4,8 +4,8 @@
 #include "Camera.h"
 #include "Export.h"
 #include "Layer.h"
-#include "TexturePoolTypes.h"
 #include "ROITypes.h"
+#include "TexturePoolTypes.h"
 
 // --- Windows · Direct3D --- //
 #include <d3d11.h> // for ID3D11Texture2D
@@ -13,16 +13,20 @@
 // --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint8_t, std::uint64_t
 #include <memory>  // for std::unique_ptr
-#include <vector> // for std::vector
-#include <utility> // for std::move
-#include <new> // for std::bad_alloc
+#include <new>     // for std::bad_alloc
 #include <span>    // for std::span
+#include <utility> // for std::move
+#include <vector>  // for std::vector
 
 namespace D3D11ImageView
 {
     class ImageView_Impl;
 
-    enum class ImageFileOperation { Open, Save };
+    enum class ImageFileOperation
+    {
+        Open,
+        Save
+    };
     using ImageFileCallback = void (*)(void* userData, ImageFileOperation operation, HRESULT result) noexcept;
 
     struct ContextMenuItem
@@ -72,7 +76,9 @@ namespace D3D11ImageView
         // Create 전에 등록하며 nullptr로 해제한다. Destroy 후 재생성할 때는 다시 등록한다.
         // 렌더 루프가 오류로 종료되면 렌더 스레드에서 한 번 호출한다.
         // userData는 Destroy 완료까지 유지하고 콜백에서는 대기 없이 오류만 전달한다.
-        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept;
+        [[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetRenderErrorCallback(
+            RenderErrorCallback callback,
+            void* userData) noexcept;
 
         // --- 단일 이미지 입력 --- //
         // 같은 장치에서 생성한, 내용을 변경하지 않는 텍스처를 접수한다.
@@ -94,8 +100,16 @@ namespace D3D11ImageView
         // 이미지 데이터는 반환 전에 복사한다. S_OK는 실행 완료가 아닌 명령 접수다.
         // 복구 가능한 명령 실패는 ConsumeLastCommandError, 렌더 중단은 GetLastResult로 확인한다.
         // 종료 시 미실행 명령은 취소된다.
-        D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
-        D3D11IMAGEVIEW_API HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
+        D3D11IMAGEVIEW_API HRESULT SetImageBGRA8(
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels);
+        D3D11IMAGEVIEW_API HRESULT SetImageGray8(
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels);
         D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
 
         // --- 공유 텍스처 풀 --- //
@@ -222,61 +236,15 @@ namespace D3D11ImageView
             Snapshot copy;
             const HRESULT hr = ReadAllROIs(Snapshot::Receive, &copy);
 
-            if (hr != S_OK || FAILED(copy.result))
+            if (hr != S_OK || FAILED(copy.m_result))
             {
-                return hr != S_OK ? hr : copy.result;
+                return hr != S_OK ? hr : copy.m_result;
             }
 
-            output = std::move(copy.items);
+            output = std::move(copy.m_items);
 
             return S_OK;
         }
-
-    private:
-        // 호출자 모듈에서 복사하고 동기 조회가 성공한 뒤에만 결과를 넘긴다.
-        struct Snapshot
-        {
-            std::vector<ROIInfo> items;
-            HRESULT result = S_OK;
-
-            HRESULT Take(HRESULT hr, ROIInfo& output)
-            {
-                if (hr != S_OK || FAILED(result))
-                {
-                    return hr != S_OK ? hr : result;
-                }
-
-                output = std::move(items.front());
-
-                return S_OK;
-            }
-
-            static void Receive(ROIChange, const ROIInput& input, void* user) noexcept
-            {
-                auto& copy = *static_cast<Snapshot*>(user);
-
-                if (FAILED(copy.result))
-                {
-                    return;
-                }
-
-                try
-                {
-                    copy.items.push_back(ROIInfo::Copy(input));
-                }
-                catch (const std::bad_alloc&)
-                {
-                    copy.result = E_OUTOFMEMORY;
-                }
-                catch (...)
-                {
-                    copy.result = E_FAIL;
-                }
-            }
-        };
-
-    public:
-
 
         // --- 카메라 · 애니메이션 --- //
         D3D11IMAGEVIEW_API HRESULT FitImage() noexcept;
@@ -292,6 +260,49 @@ namespace D3D11ImageView
         D3D11IMAGEVIEW_API HRESULT RequestRender() noexcept;
 
     private:
+        // --- ROI 조회 결과 복사 --- //
+        // 호출자 모듈에서 복사하고 동기 조회가 성공한 뒤에만 결과를 넘긴다.
+        struct Snapshot
+        {
+            std::vector<ROIInfo> m_items;
+            HRESULT m_result = S_OK;
+
+            HRESULT Take(HRESULT hr, ROIInfo& output)
+            {
+                if (hr != S_OK || FAILED(m_result))
+                {
+                    return hr != S_OK ? hr : m_result;
+                }
+
+                output = std::move(m_items.front());
+
+                return S_OK;
+            }
+
+            static void Receive(ROIChange, const ROIInput& input, void* user) noexcept
+            {
+                auto& copy = *static_cast<Snapshot*>(user);
+
+                if (FAILED(copy.m_result))
+                {
+                    return;
+                }
+
+                try
+                {
+                    copy.m_items.push_back(ROIInfo::Copy(input));
+                }
+                catch (const std::bad_alloc&)
+                {
+                    copy.m_result = E_OUTOFMEMORY;
+                }
+                catch (...)
+                {
+                    copy.m_result = E_FAIL;
+                }
+            }
+        };
+
         // --- 구현 객체 소유 --- //
         std::unique_ptr<ImageView_Impl> m_impl;
     };

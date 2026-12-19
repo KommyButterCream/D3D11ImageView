@@ -2,14 +2,14 @@
 
 #include <Windows.h> // for SetEvent, GetLastError, HRESULT_FROM_WIN32
 
-#include <cstdint> // for std::uint32_t
+#include <cstdint>    // for std::uint32_t
+#include <memory>     // for std::make_shared
 #include <mutex>      // for std::lock_guard, std::unique_lock, std::mutex
 #include <new>        // for std::bad_alloc
 #include <stop_token> // for std::stop_token, std::stop_source, std::stop_callback, std::nostopstate
 #include <thread>     // for std::jthread, std::thread
-#include <utility> // for std::move
-#include <memory> // for std::make_shared
-#include <vector> // for std::vector
+#include <utility>    // for std::move
+#include <vector>     // for std::vector
 
 namespace D3D11ImageView
 {
@@ -62,9 +62,7 @@ namespace D3D11ImageView
                     return S_FALSE;
                 }
 
-                if (SUCCEEDED(completed.m_result) &&
-                    completed.m_image &&
-                    completed.m_level > request.m_sourceLevel &&
+                if (SUCCEEDED(completed.m_result) && completed.m_image && completed.m_level > request.m_sourceLevel &&
                     completed.m_level < request.m_targetLevel)
                 {
                     // 아직 CPU 캐시에 수령하지 않은 결과도 생성 입력으로 사용할 수 있다.
@@ -74,16 +72,14 @@ namespace D3D11ImageView
             }
 
             // 접수했지만 시작 전이면 같은 요청이면 접수 생략
-            if (m_pendingLodRequest &&
-                m_pendingLodRequest->m_imageGeneration == request.m_imageGeneration &&
+            if (m_pendingLodRequest && m_pendingLodRequest->m_imageGeneration == request.m_imageGeneration &&
                 m_pendingLodRequest->m_targetLevel == request.m_targetLevel)
             {
                 return S_FALSE;
             }
 
             // 현재 생성 중인 것과 같은 요청이면 접수 생략
-            if (m_activeLodGeneration == request.m_imageGeneration &&
-                m_activeLodTargetLevel == request.m_targetLevel &&
+            if (m_activeLodGeneration == request.m_imageGeneration && m_activeLodTargetLevel == request.m_targetLevel &&
                 !m_activeLodStopSource.stop_requested())
             {
                 return S_FALSE;
@@ -128,10 +124,7 @@ namespace D3D11ImageView
                     return result.m_result;
                 }
 
-                if (!HasImage() ||
-                    result.m_level == 0 ||
-                    result.m_level >= GetLodCount() ||
-                    !result.m_image)
+                if (!HasImage() || result.m_level == 0 || result.m_level >= GetLodCount() || !result.m_image)
                 {
                     return E_UNEXPECTED;
                 }
@@ -145,7 +138,7 @@ namespace D3D11ImageView
                     }
 
                     // 이미지가 없는 경우 LOD 이미지 새롭게 추가
-                    m_lodImages.push_back({ std::move(result.m_image) });
+                    m_lodImages.push_back({std::move(result.m_image)});
                     changed = true;
                 }
                 else
@@ -190,8 +183,8 @@ namespace D3D11ImageView
         // 작은 버퍼와 다른 소유자가 있는 이미지는 이 참조만 바로 놓는다.
         constexpr auto AsyncReleaseThreshold = 32ull * 1024 * 1024;
 
-        if (!image || image->m_pixels.capacity() < AsyncReleaseThreshold ||
-            image.use_count() != 1 || level >= m_pendingReleases.size())
+        if (!image || image->m_pixels.capacity() < AsyncReleaseThreshold || image.use_count() != 1 ||
+            level >= m_pendingReleases.size())
         {
             return;
         }
@@ -273,7 +266,7 @@ namespace D3D11ImageView
     void TileCache::CancelLodWork() noexcept
     {
         std::vector<LodBuildResult> canceled;
-        std::stop_source activeStopSource{ std::nostopstate };
+        std::stop_source activeStopSource{std::nostopstate};
 
         {
             std::lock_guard<std::mutex> lock(m_workerMutex);
@@ -298,21 +291,18 @@ namespace D3D11ImageView
         std::uint32_t readyLevel = 0;
         const bool targetReady = TryGetReadyLod(targetLevel, readyLevel) && readyLevel == targetLevel;
 
-        std::stop_source activeStopSource{ std::nostopstate };
+        std::stop_source activeStopSource{std::nostopstate};
 
         {
             std::lock_guard<std::mutex> lock(m_workerMutex);
 
             // 아직 시작하지 않은 요청 정리
             // 대기 요청이 있으면서 이미 축소본이 있거나 세대 번호가 다르거나 targetLevel 이 다르면 제거
-            if (m_pendingLodRequest &&
-                (targetReady ||
-                    m_pendingLodRequest->m_imageGeneration != m_imageGeneration ||
-                    m_pendingLodRequest->m_targetLevel != targetLevel))
+            if (m_pendingLodRequest && (targetReady || m_pendingLodRequest->m_imageGeneration != m_imageGeneration ||
+                                           m_pendingLodRequest->m_targetLevel != targetLevel))
             {
                 m_pendingLodRequest.reset();
             }
-
 
             // 현재 실행 중인 작업의 취소 여부 판단
             // 새 TargetLevel 이 준비되었거나 실행 중인 Lod 가 이전 이미지 이거나
@@ -320,9 +310,7 @@ namespace D3D11ImageView
             // 그런데 targetLevel 을 만들기 위해 activeLodTargetLevel 이 필요하다면
             // stop 하지 않는다. 그러므로 m_activeLodTargetLevel > targetLevel 조건 중요.
             if (m_activeLodGeneration != 0 &&   // 현재 실행 중인 작업이 있다.
-                (targetReady ||
-                    m_activeLodGeneration != m_imageGeneration ||
-                    m_activeLodTargetLevel > targetLevel))
+                (targetReady || m_activeLodGeneration != m_imageGeneration || m_activeLodTargetLevel > targetLevel))
             {
                 activeStopSource = m_activeLodStopSource;
             }
@@ -343,7 +331,7 @@ namespace D3D11ImageView
 
             while (WaitForLodRequest(stopToken, request))
             {
-                std::stop_source activeStopSource{ std::nostopstate };
+                std::stop_source activeStopSource{std::nostopstate};
 
                 {
                     std::lock_guard<std::mutex> lock(m_workerMutex);
@@ -395,8 +383,7 @@ namespace D3D11ImageView
 
                         // 현재 작업이 만든 축소본을 대기 중인 다음 작업의 시작 이미지로 넘긴다.
                         // 다음 작업이 원본부터 같은 축소계산을 반복하지 않도록 하기 위함.
-                        if (SUCCEEDED(buildResult) &&
-                            m_pendingLodRequest &&
+                        if (SUCCEEDED(buildResult) && m_pendingLodRequest &&
                             m_pendingLodRequest->m_imageGeneration == request.m_imageGeneration &&
                             request.m_sourceLevel > m_pendingLodRequest->m_sourceLevel &&
                             request.m_sourceLevel <= m_pendingLodRequest->m_targetLevel)
@@ -405,8 +392,7 @@ namespace D3D11ImageView
                             m_pendingLodRequest->m_sourceLevel = request.m_sourceLevel;
                             m_pendingLodRequest->m_source = request.m_source;
 
-                            if (m_pendingLodRequest->m_sourceLevel ==
-                                m_pendingLodRequest->m_targetLevel)
+                            if (m_pendingLodRequest->m_sourceLevel == m_pendingLodRequest->m_targetLevel)
                             {
                                 // 대기 요청의 목표까지 이미 완성했으므로 실행할 필요가 없다.
                                 m_pendingLodRequest.reset();
@@ -451,10 +437,13 @@ namespace D3D11ImageView
 
         for (;;)
         {
-            m_workerCondition.wait(lock, stopToken, [this]
-            {
-                return m_hasPendingReleases || m_pendingLodRequest.has_value();
-            });
+            m_workerCondition.wait(
+                lock,
+                stopToken,
+                [this]
+                {
+                    return m_hasPendingReleases || m_pendingLodRequest.has_value();
+                });
 
             if (stopToken.stop_requested())
             {
@@ -488,15 +477,28 @@ namespace D3D11ImageView
         return true;
     }
 
-    TileCache::LodBuildResult TileCache::BuildLodStep(const LodBuildRequest& request, std::stop_token stopToken) noexcept
+    void TileCache::NotifyLodCompletion() noexcept
+    {
+        if (!m_lodWakeEvent)
+        {
+            return;
+        }
+
+        if (!SetEvent(m_lodWakeEvent))
+        {
+            m_workerError.store(HRESULT_FROM_WIN32(GetLastError()));
+        }
+    }
+
+    TileCache::LodBuildResult TileCache::BuildLodStep(
+        const LodBuildRequest& request,
+        std::stop_token stopToken) noexcept
     {
         LodBuildResult result{};
         result.m_imageGeneration = request.m_imageGeneration;
         result.m_result = E_INVALIDARG;
 
-        if (request.m_imageGeneration == 0 ||
-            !request.m_source ||
-            request.m_sourceLevel >= request.m_targetLevel)
+        if (request.m_imageGeneration == 0 || !request.m_source || request.m_sourceLevel >= request.m_targetLevel)
         {
             return result;
         }
@@ -515,21 +517,17 @@ namespace D3D11ImageView
             const auto& source = *request.m_source;
             LodImage next{};
 
-            result.m_result = PrepareNextLod(
-                source.m_size,
-                source.m_stride,
-                source.m_pixels,
-                source.m_format,
-                next,
-                stopToken);
+            result.m_result =
+                PrepareNextLod(source.m_size, source.m_stride, source.m_pixels, source.m_format, next, stopToken);
 
             if (FAILED(result.m_result))
             {
                 return result;
             }
 
-            const auto workerCount = SelectLodWorkerCount(source.m_size, source.m_format, std::thread::hardware_concurrency());
-            
+            const auto workerCount =
+                SelectLodWorkerCount(source.m_size, source.m_format, std::thread::hardware_concurrency());
+
             result.m_result = RunLodRows(source, next, workerCount, stopToken);
 
             if (FAILED(result.m_result))
@@ -558,18 +556,5 @@ namespace D3D11ImageView
         }
 
         return result;
-    }
-
-    void TileCache::NotifyLodCompletion() noexcept
-    {
-        if (!m_lodWakeEvent)
-        {
-            return;
-        }
-
-        if (!SetEvent(m_lodWakeEvent))
-        {
-            m_workerError.store(HRESULT_FROM_WIN32(GetLastError()));
-        }
     }
 }

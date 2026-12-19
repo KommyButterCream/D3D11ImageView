@@ -7,8 +7,8 @@ namespace D3D11ImageView
 {
     bool CameraAnimation::StartZoom(Camera& camera, Point2D viewPoint, double factor) noexcept
     {
-        if (!std::isfinite(viewPoint.m_x) || !std::isfinite(viewPoint.m_y) ||
-            !std::isfinite(factor) || factor <= 0.0 || factor == 1.0)
+        if (!std::isfinite(viewPoint.m_x) || !std::isfinite(viewPoint.m_y) || !std::isfinite(factor) || factor <= 0.0 ||
+            factor == 1.0)
         {
             return false;
         }
@@ -41,7 +41,7 @@ namespace D3D11ImageView
         }
 
         m_state = State::Zoom;
-        m_zoom = { viewPoint, currentZoom, targetZoom, 0.0 };
+        m_zoom = {viewPoint, currentZoom, targetZoom, 0.0};
 
         return true;
     }
@@ -162,11 +162,7 @@ namespace D3D11ImageView
 
         // 지수 감속하는 속도를 시간 구간 전체에 대해 적분한다.
         const double distanceFactor = -std::expm1(-PanDecayRate * stepSeconds) / PanDecayRate;
-        const Point2D viewDelta
-        {
-            m_velocity.m_x * distanceFactor,
-            m_velocity.m_y * distanceFactor
-        };
+        const Point2D viewDelta{m_velocity.m_x * distanceFactor, m_velocity.m_y * distanceFactor};
 
         if (!camera.PanBy(viewDelta) || deltaSeconds >= secondsUntilStop)
         {

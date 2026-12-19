@@ -45,10 +45,7 @@ namespace D3D11ImageView
         {
             const D2D1_COLOR_F color{1.0f, 1.0f, 1.0f, 1.0f};
 
-            const HRESULT result = context.CreateSolidColorBrush(
-                &color,
-                nullptr,
-                m_brush.GetAddressOf());
+            const HRESULT result = context.CreateSolidColorBrush(&color, nullptr, m_brush.GetAddressOf());
 
             if (FAILED(result))
             {
@@ -57,8 +54,8 @@ namespace D3D11ImageView
         }
 
         const ROIId hover = m_hoverPoint && m_edit.m_drag == Drag::None
-            ? HitTest(frameContext.m_camera, *m_hoverPoint, frameContext.m_dpiScale)
-            : InvalidROIId;
+                                ? HitTest(frameContext.m_camera, *m_hoverPoint, frameContext.m_dpiScale)
+                                : InvalidROIId;
 
         constexpr D2D1_COLOR_F selectedStrokeColor{1.0f, 0.85f, 0.0f, 1.0f};
         constexpr float selectedMinStrokeWidthDip = 3.0f;
@@ -66,11 +63,10 @@ namespace D3D11ImageView
         // 순서대로 ROIInfo 를 렌더링 한다.
         for (std::size_t i = 0; i < m_items.size(); ++i)
         {
-            const auto& item =
-                i == m_edit.m_index &&
-                (m_edit.m_drag == Drag::Move || m_edit.m_drag == Drag::Resize || m_edit.m_drag == Drag::Vertex)
-                    ? m_edit.m_preview
-                    : m_items[i];
+            const auto& item = i == m_edit.m_index && (m_edit.m_drag == Drag::Move || m_edit.m_drag == Drag::Resize ||
+                                                          m_edit.m_drag == Drag::Vertex)
+                                   ? m_edit.m_preview
+                                   : m_items[i];
 
             if (!item.m_visible)
             {
@@ -82,19 +78,14 @@ namespace D3D11ImageView
 
             // 저장된 스타일은 유지하고 이번 출력에 사용할 값만 선택한다.
             const bool highlighted = !selected && item.m_id == hover;
-            const auto stroke = selected
-                ? selectedStrokeColor
-                : highlighted ? D2D1_COLOR_F{0.1f, 0.9f, 1.0f, 1.0f} : style.m_strokeColor;
+            const auto stroke = selected      ? selectedStrokeColor
+                                : highlighted ? D2D1_COLOR_F{0.1f, 0.9f, 1.0f, 1.0f}
+                                              : style.m_strokeColor;
 
-            const float width = selected
-                ? (std::max)(style.m_strokeWidth, selectedMinStrokeWidthDip)
-                : style.m_strokeWidth + (highlighted ? 1.5f : 0.0f);
+            const float width = selected ? (std::max)(style.m_strokeWidth, selectedMinStrokeWidthDip)
+                                         : style.m_strokeWidth + (highlighted ? 1.5f : 0.0f);
 
-            const HRESULT result = DrawShape(
-                frameContext,
-                item,
-                stroke,
-                width * frameContext.m_dpiScale);
+            const HRESULT result = DrawShape(frameContext, item, stroke, width * frameContext.m_dpiScale);
 
             if (FAILED(result))
             {
@@ -104,171 +95,7 @@ namespace D3D11ImageView
 
         if (m_edit.m_drag == Drag::Create)
         {
-            return DrawShape(
-                frameContext,
-                m_edit.m_preview,
-                selectedStrokeColor,
-                2 * frameContext.m_dpiScale);
-        }
-
-        return S_OK;
-    }
-
-    HRESULT ROILayer::DrawShape(
-        const FrameContext& frame,
-        const ROIInfo& item,
-        D2D1_COLOR_F color,
-        float width)
-    {
-        if (std::holds_alternative<Core::ShapeType::Rect2d>(item.m_shape))
-        {
-            return DrawRectangle(
-                frame,
-                item,
-                color,
-                width);
-        }
-
-        if (std::holds_alternative<Core::ShapeType::Polygon2d>(item.m_shape))
-        {
-            return DrawPolygon(
-                frame,
-                item,
-                color,
-                width);
-        }
-
-        const auto e = AsEllipse(item);
-
-        if (item.m_style.m_fillEnabled)
-        {
-            m_brush->SetColor(item.m_style.m_fillColor);
-            ShapeDrawing::FillEllipse(
-                frame,
-                e,
-                CoordinateSpace::Image,
-                *m_brush.Get());
-        }
-
-        m_brush->SetColor(color);
-        ShapeDrawing::DrawEllipse(
-            frame,
-            e,
-            CoordinateSpace::Image,
-            *m_brush.Get(),
-            width);
-
-        if (item.m_id == m_selectedId)
-        {
-            const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
-
-            for (double sign : {-1.0, 1.0})
-            {
-                DrawSelectionHandle(frame, {e.x + sign*c*e.radiusX, e.y + sign*s*e.radiusX});
-                DrawSelectionHandle(frame, {e.x - sign*s*e.radiusY, e.y + sign*c*e.radiusY});
-            }
-        }
-
-        return S_OK;
-    }
-
-    HRESULT ROILayer::DrawRectangle(
-        const FrameContext& frameContext,
-        const ROIInfo& item,
-        D2D1_COLOR_F strokeColor,
-        float strokeWidth)
-    {
-        const auto& style = item.m_style;
-        const bool selected = item.m_id == m_selectedId;
-        const auto& rectangle = std::get<Core::ShapeType::Rect2d>(item.m_shape);
-        // 사각형 렌더링
-        if (style.m_fillEnabled)
-        {
-            m_brush->SetColor(style.m_fillColor);
-
-            ShapeDrawing::FillRectangle(
-                frameContext,
-                rectangle,
-                CoordinateSpace::Image,
-                *m_brush.Get());
-        }
-
-        // 채우기 위에 윤곽선을 그린다.
-        m_brush->SetColor(strokeColor);
-
-        ShapeDrawing::DrawRectangle(
-            frameContext,
-            rectangle,
-            CoordinateSpace::Image,
-            *m_brush.Get(),
-            strokeWidth);
-
-        if (selected)
-        {
-            DrawSelectionHandle(frameContext, {rectangle.left, rectangle.top});
-            DrawSelectionHandle(frameContext, {rectangle.right, rectangle.top});
-            DrawSelectionHandle(frameContext, {rectangle.right, rectangle.bottom});
-            DrawSelectionHandle(frameContext, {rectangle.left, rectangle.bottom});
-        }
-
-        return S_OK;
-    }
-
-    HRESULT ROILayer::DrawPolygon(
-        const FrameContext& frameContext,
-        const ROIInfo& item,
-        D2D1_COLOR_F strokeColor,
-        float strokeWidth)
-    {
-        const auto& style = item.m_style;
-        const bool selected = item.m_id == m_selectedId;
-        const auto& polygon = std::get<Core::ShapeType::Polygon2d>(item.m_shape);
-
-        // 폴리곤 렌더링
-        // 소유 중인 꼭짓점을 복사하지 않고 그리기 함수에 빌려준다.
-        const auto polygonView = polygon.View();
-
-        if (style.m_fillEnabled)
-        {
-            m_brush->SetColor(style.m_fillColor);
-
-            const HRESULT result = ShapeDrawing::FillPolygon(
-                frameContext,
-                polygonView,
-                CoordinateSpace::Image,
-                *m_brush.Get());
-
-            if (FAILED(result))
-            {
-                return result;
-            }
-        }
-
-        m_brush->SetColor(strokeColor);
-
-        const HRESULT result = ShapeDrawing::DrawPolygon(
-            frameContext,
-            polygonView,
-            CoordinateSpace::Image,
-            *m_brush.Get(),
-            strokeWidth);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        if (selected)
-        {
-            const auto* points = polygonView.Data();
-
-            for (std::size_t index = 0; index < polygonView.Size(); ++index)
-            {
-                DrawSelectionHandle(
-                    frameContext,
-                    {points[index].x, points[index].y},
-                    m_edit.m_vertex == index);
-            }
+            return DrawShape(frameContext, m_edit.m_preview, selectedStrokeColor, 2 * frameContext.m_dpiScale);
         }
 
         return S_OK;
@@ -436,8 +263,7 @@ namespace D3D11ImageView
         // 허용 거리도 같은 단위로 변환(DPI)
         const double imageTolerance = toleranceDip * dpiScale / zoom;
 
-        if (!std::isfinite(imagePoint.m_x) || !std::isfinite(imagePoint.m_y) ||
-            !std::isfinite(imageTolerance))
+        if (!std::isfinite(imagePoint.m_x) || !std::isfinite(imagePoint.m_y) || !std::isfinite(imageTolerance))
         {
             return InvalidROIId;
         }
@@ -479,6 +305,51 @@ namespace D3D11ImageView
         }
 
         return InvalidROIId;
+    }
+
+    HRESULT ROILayer::QueryROI(
+        ROIQuery query,
+        ROIId id,
+        ROIVisitor visitor,
+        void* user) const noexcept
+    {
+        if (!visitor)
+        {
+            return E_INVALIDARG;
+        }
+
+        if (query == ROIQuery::Selected)
+        {
+            id = m_selectedId;
+
+            if (!id)
+            {
+                return S_FALSE;
+            }
+        }
+
+        for (const auto& item : m_items)
+        {
+            if (query == ROIQuery::All || item.m_id == id)
+            {
+                visitor(ROIChange::Snapshot, item, user);
+
+                if (query != ROIQuery::All)
+                {
+                    return S_OK;
+                }
+            }
+        }
+
+        return query == ROIQuery::All ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    }
+
+    HRESULT ROILayer::SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept
+    {
+        m_changeCallback = visitor;
+        m_changeUserData = user;
+
+        return S_OK;
     }
 
     HRESULT ROILayer::SetSelectedROI(ROIId id) noexcept
@@ -529,10 +400,131 @@ namespace D3D11ImageView
         return m_selectedId;
     }
 
-    void ROILayer::DrawSelectionHandle(
+    HRESULT ROILayer::DrawShape(
+        const FrameContext& frame,
+        const ROIInfo& item,
+        D2D1_COLOR_F color,
+        float width)
+    {
+        if (std::holds_alternative<Core::ShapeType::Rect2d>(item.m_shape))
+        {
+            return DrawRectangle(frame, item, color, width);
+        }
+
+        if (std::holds_alternative<Core::ShapeType::Polygon2d>(item.m_shape))
+        {
+            return DrawPolygon(frame, item, color, width);
+        }
+
+        const auto e = AsEllipse(item);
+
+        if (item.m_style.m_fillEnabled)
+        {
+            m_brush->SetColor(item.m_style.m_fillColor);
+            ShapeDrawing::FillEllipse(frame, e, CoordinateSpace::Image, *m_brush.Get());
+        }
+
+        m_brush->SetColor(color);
+        ShapeDrawing::DrawEllipse(frame, e, CoordinateSpace::Image, *m_brush.Get(), width);
+
+        if (item.m_id == m_selectedId)
+        {
+            const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
+
+            for (double sign : {-1.0, 1.0})
+            {
+                DrawSelectionHandle(frame, {e.x + sign * c * e.radiusX, e.y + sign * s * e.radiusX});
+                DrawSelectionHandle(frame, {e.x - sign * s * e.radiusY, e.y + sign * c * e.radiusY});
+            }
+        }
+
+        return S_OK;
+    }
+
+    HRESULT ROILayer::DrawRectangle(
         const FrameContext& frameContext,
-        Point2D imagePoint,
-        bool active)
+        const ROIInfo& item,
+        D2D1_COLOR_F strokeColor,
+        float strokeWidth)
+    {
+        const auto& style = item.m_style;
+        const bool selected = item.m_id == m_selectedId;
+        const auto& rectangle = std::get<Core::ShapeType::Rect2d>(item.m_shape);
+        // 사각형 렌더링
+        if (style.m_fillEnabled)
+        {
+            m_brush->SetColor(style.m_fillColor);
+
+            ShapeDrawing::FillRectangle(frameContext, rectangle, CoordinateSpace::Image, *m_brush.Get());
+        }
+
+        // 채우기 위에 윤곽선을 그린다.
+        m_brush->SetColor(strokeColor);
+
+        ShapeDrawing::DrawRectangle(frameContext, rectangle, CoordinateSpace::Image, *m_brush.Get(), strokeWidth);
+
+        if (selected)
+        {
+            DrawSelectionHandle(frameContext, {rectangle.left, rectangle.top});
+            DrawSelectionHandle(frameContext, {rectangle.right, rectangle.top});
+            DrawSelectionHandle(frameContext, {rectangle.right, rectangle.bottom});
+            DrawSelectionHandle(frameContext, {rectangle.left, rectangle.bottom});
+        }
+
+        return S_OK;
+    }
+
+    HRESULT ROILayer::DrawPolygon(
+        const FrameContext& frameContext,
+        const ROIInfo& item,
+        D2D1_COLOR_F strokeColor,
+        float strokeWidth)
+    {
+        const auto& style = item.m_style;
+        const bool selected = item.m_id == m_selectedId;
+        const auto& polygon = std::get<Core::ShapeType::Polygon2d>(item.m_shape);
+
+        // 폴리곤 렌더링
+        // 소유 중인 꼭짓점을 복사하지 않고 그리기 함수에 빌려준다.
+        const auto polygonView = polygon.View();
+
+        if (style.m_fillEnabled)
+        {
+            m_brush->SetColor(style.m_fillColor);
+
+            const HRESULT result =
+                ShapeDrawing::FillPolygon(frameContext, polygonView, CoordinateSpace::Image, *m_brush.Get());
+
+            if (FAILED(result))
+            {
+                return result;
+            }
+        }
+
+        m_brush->SetColor(strokeColor);
+
+        const HRESULT result =
+            ShapeDrawing::DrawPolygon(frameContext, polygonView, CoordinateSpace::Image, *m_brush.Get(), strokeWidth);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (selected)
+        {
+            const auto* points = polygonView.Data();
+
+            for (std::size_t index = 0; index < polygonView.Size(); ++index)
+            {
+                DrawSelectionHandle(frameContext, {points[index].x, points[index].y}, m_edit.m_vertex == index);
+            }
+        }
+
+        return S_OK;
+    }
+
+    void ROILayer::DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint, bool active)
     {
         const auto& camera = frameContext.m_camera;
 
@@ -552,13 +544,10 @@ namespace D3D11ImageView
         constexpr double handleSizeDip = 7.0;
         const double halfSize = handleSizeDip * frameContext.m_dpiScale * 0.5;
 
-        const Core::ShapeType::Rect2d bounds
-        {
-            center.m_x - halfSize,
+        const Core::ShapeType::Rect2d bounds{center.m_x - halfSize,
             center.m_y - halfSize,
             center.m_x + halfSize,
-            center.m_y + halfSize
-        };
+            center.m_y + halfSize};
 
         constexpr D2D1_COLOR_F fillColor{1.0f, 1.0f, 1.0f, 1.0f};
 
@@ -566,11 +555,7 @@ namespace D3D11ImageView
 
         m_brush->SetColor(active ? D2D1_COLOR_F{1.0f, 0.45f, 0.0f, 1.0f} : fillColor);
 
-        ShapeDrawing::FillRectangle(
-            frameContext,
-            bounds,
-            CoordinateSpace::View,
-            *m_brush.Get());
+        ShapeDrawing::FillRectangle(frameContext, bounds, CoordinateSpace::View, *m_brush.Get());
 
         m_brush->SetColor(borderColor);
 
@@ -580,50 +565,5 @@ namespace D3D11ImageView
             CoordinateSpace::View,
             *m_brush.Get(),
             frameContext.m_dpiScale);
-    }
-
-    HRESULT ROILayer::QueryROI(
-        ROIQuery query,
-        ROIId id,
-        ROIVisitor visitor,
-        void* user) const noexcept
-    {
-        if (!visitor)
-        {
-            return E_INVALIDARG;
-        }
-
-        if (query == ROIQuery::Selected)
-        {
-            id = m_selectedId;
-
-            if (!id)
-            {
-                return S_FALSE;
-            }
-        }
-
-        for (const auto& item : m_items)
-        {
-            if (query == ROIQuery::All || item.m_id == id)
-            {
-                visitor(ROIChange::Snapshot, item, user);
-
-                if (query != ROIQuery::All)
-                {
-                    return S_OK;
-                }
-            }
-        }
-
-        return query == ROIQuery::All ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-    }
-
-    HRESULT ROILayer::SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept
-    {
-        m_changeCallback = visitor;
-        m_changeUserData = user;
-
-        return S_OK;
     }
 } // namespace D3D11ImageView

@@ -1,5 +1,7 @@
 ﻿#include "ROILayer.h"
+
 #include "ShapeDrawing.h"
+
 #include <algorithm> // for std::min, std::max, std::any_of
 #include <cmath>     // for std::hypot, std::isfinite, std::abs
 #include <cstddef>   // for std::size_t
@@ -15,7 +17,11 @@ namespace D3D11ImageView
         using Poly = Core::ShapeType::Polygon2d;
         using Point = Core::ShapeType::Point2d;
 
-        Rect Ordered(double x, double y, double u, double v)
+        Rect Ordered(
+            double x,
+            double y,
+            double u,
+            double v)
         {
             return {(std::min)(x, u), (std::min)(y, v), (std::max)(x, u), (std::max)(y, v)};
         }
@@ -32,19 +38,6 @@ namespace D3D11ImageView
         m_mode = mode;
 
         return S_OK;
-    }
-
-    void ROILayer::CancelEdit() noexcept
-    {
-        m_edit = {};
-    }
-
-    void ROILayer::NotifyEdit(ROIChange change, const ROIInfo& item) const
-    {
-        if (m_changeCallback)
-        {
-            m_changeCallback(change, item, m_changeUserData);
-        }
     }
 
     HRESULT ROILayer::Edit(
@@ -128,11 +121,13 @@ namespace D3D11ImageView
         if (m_mode != ROIEditMode::Edit)
         {
             // 외부에서 최댓값을 등록해 ID가 순환한 경우에도 기존 ID를 건너뛴다.
-            while (!m_nextId ||
-                std::any_of(
-                    m_items.begin(),
-                    m_items.end(),
-                    [this](const ROIInfo& item) { return item.m_id == m_nextId; }))
+            while (!m_nextId || std::any_of(
+                                    m_items.begin(),
+                                    m_items.end(),
+                                    [this](const ROIInfo& item)
+                                    {
+                                        return item.m_id == m_nextId;
+                                    }))
             {
                 ++m_nextId;
             }
@@ -322,8 +317,7 @@ namespace D3D11ImageView
 
     HRESULT ROILayer::EndEdit(Point2D point)
     {
-        if (UpdateEdit(point) != S_OK ||
-            (point.m_x == m_edit.m_anchor.m_x && point.m_y == m_edit.m_anchor.m_y) ||
+        if (UpdateEdit(point) != S_OK || (point.m_x == m_edit.m_anchor.m_x && point.m_y == m_edit.m_anchor.m_y) ||
             !ROI::Validation::IsValidROIInput(m_edit.m_preview))
         {
             CancelEdit();
@@ -369,5 +363,18 @@ namespace D3D11ImageView
         }
 
         return S_FALSE;
+    }
+
+    void ROILayer::CancelEdit() noexcept
+    {
+        m_edit = {};
+    }
+
+    void ROILayer::NotifyEdit(ROIChange change, const ROIInfo& item) const
+    {
+        if (m_changeCallback)
+        {
+            m_changeCallback(change, item, m_changeUserData);
+        }
     }
 } // namespace D3D11ImageView

@@ -1,6 +1,7 @@
 #include "ImageLayer.h"
 
 #include <d3d11_1.h> // for ID3D11Device1
+
 #include <cstddef> // for std::size_t
 #include <cstdint> // for std::uint64_t
 #include <new>     // for std::bad_alloc
@@ -15,10 +16,9 @@ namespace D3D11ImageView
     {
         bool IsSupportedImageTexture(const D3D11_TEXTURE2D_DESC& desc) noexcept
         {
-            return desc.Width != 0 && desc.Height != 0 &&
-                desc.MipLevels == 1 && desc.ArraySize == 1 &&
-                desc.SampleDesc.Count == 1 && desc.SampleDesc.Quality == 0 &&
-                (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_R8_UNORM);
+            return desc.Width != 0 && desc.Height != 0 && desc.MipLevels == 1 && desc.ArraySize == 1 &&
+                   desc.SampleDesc.Count == 1 && desc.SampleDesc.Quality == 0 &&
+                   (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_R8_UNORM);
         }
     }
 
@@ -38,10 +38,8 @@ namespace D3D11ImageView
         texture->GetDesc(&description);
 
         // 일반 입력은 내용을 변경하지 않는 비공유 텍스처만 받는다.
-        if ((description.Usage != D3D11_USAGE_DEFAULT &&
-            description.Usage != D3D11_USAGE_IMMUTABLE) ||
-            description.CPUAccessFlags != 0 ||
-            description.MiscFlags != 0)
+        if ((description.Usage != D3D11_USAGE_DEFAULT && description.Usage != D3D11_USAGE_IMMUTABLE) ||
+            description.CPUAccessFlags != 0 || description.MiscFlags != 0)
         {
             return E_INVALIDARG;
         }
@@ -123,8 +121,8 @@ namespace D3D11ImageView
                 {
                     const HANDLE previousHandle = slots[previous].m_sharedHandle;
                     const bool duplicate = kind == TextureHandleKind::Legacy
-                        ? source.m_sharedHandle == previousHandle
-                        : CompareObjectHandles(source.m_sharedHandle, previousHandle) != FALSE;
+                                               ? source.m_sharedHandle == previousHandle
+                                               : CompareObjectHandles(source.m_sharedHandle, previousHandle) != FALSE;
 
                     if (duplicate)
                     {
@@ -136,9 +134,8 @@ namespace D3D11ImageView
                 {
                     candidate.m_desc = description;
                 }
-                else if (description.Width != candidate.m_desc.Width ||
-                    description.Height != candidate.m_desc.Height ||
-                    description.Format != candidate.m_desc.Format)
+                else if (description.Width != candidate.m_desc.Width || description.Height != candidate.m_desc.Height ||
+                         description.Format != candidate.m_desc.Format)
                 {
                     return E_INVALIDARG;
                 }
@@ -183,16 +180,12 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    FrameReturnInfo ImageLayer::CopyTextureFrame(
-        ID3D11DeviceContext& context,
-        const SharedFrameId& frame) noexcept
+    FrameReturnInfo ImageLayer::CopyTextureFrame(ID3D11DeviceContext& context, const SharedFrameId& frame) noexcept
     {
         return ProcessTextureFrame(&context, frame, FrameReturnReason::Copied);
     }
 
-    FrameReturnInfo ImageLayer::DiscardTextureFrame(
-        const SharedFrameId& frame,
-        FrameReturnReason reason) noexcept
+    FrameReturnInfo ImageLayer::DiscardTextureFrame(const SharedFrameId& frame, FrameReturnReason reason) noexcept
     {
         return ProcessTextureFrame(nullptr, frame, reason);
     }
@@ -207,11 +200,10 @@ namespace D3D11ImageView
         info.m_reason = FrameReturnReason::Failed;
         info.m_result = E_INVALIDARG;
 
-        if ((reason != FrameReturnReason::Copied && reason != FrameReturnReason::Dropped && reason != FrameReturnReason::Canceled) ||
-            (reason == FrameReturnReason::Copied && context == nullptr) ||
-            frame.m_poolGeneration == 0 ||
-            frame.m_poolGeneration != m_pool.m_generation ||
-            frame.m_slotIndex >= m_pool.m_slots.size() ||
+        if ((reason != FrameReturnReason::Copied && reason != FrameReturnReason::Dropped &&
+                reason != FrameReturnReason::Canceled) ||
+            (reason == FrameReturnReason::Copied && context == nullptr) || frame.m_poolGeneration == 0 ||
+            frame.m_poolGeneration != m_pool.m_generation || frame.m_slotIndex >= m_pool.m_slots.size() ||
             frame.m_sequence == 0)
         {
             return info;
@@ -344,12 +336,11 @@ namespace D3D11ImageView
         }
 
         const UINT requiredFlags = kind == TextureHandleKind::Legacy
-            ? static_cast<UINT>(D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
-            : D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+                                       ? static_cast<UINT>(D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
+                                       : D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 
         // 두 형식 모두 keyed mutex가 있는 일반 공유 텍스처만 받는다.
-        if (description.Usage != D3D11_USAGE_DEFAULT ||
-            description.CPUAccessFlags != 0 ||
+        if (description.Usage != D3D11_USAGE_DEFAULT || description.CPUAccessFlags != 0 ||
             description.MiscFlags != requiredFlags)
         {
             return E_INVALIDARG;
@@ -427,10 +418,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> copiedTexture;
 
-        HRESULT result = m_device->CreateTexture2D(
-            &description,
-            nullptr,
-            copiedTexture.GetAddressOf());
+        HRESULT result = m_device->CreateTexture2D(&description, nullptr, copiedTexture.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -439,10 +427,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageSRV;
 
-        result = m_device->CreateShaderResourceView(
-            copiedTexture.Get(),
-            nullptr,
-            imageSRV.GetAddressOf());
+        result = m_device->CreateShaderResourceView(copiedTexture.Get(), nullptr, imageSRV.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -460,7 +445,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        m_copyTexture = { description, std::move(copiedTexture), std::move(imageSRV) };
+        m_copyTexture = {description, std::move(copiedTexture), std::move(imageSRV)};
 
         return S_OK;
     }

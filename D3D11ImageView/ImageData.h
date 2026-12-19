@@ -1,10 +1,11 @@
 ﻿#pragma once
 
 #include <dxgiformat.h>
+
 #include <cstddef> // for std::size_t
 #include <cstdint> // for std::uint32_t, std::uint8_t
-#include <memory> // for std::shared_ptr
-#include <vector> // for std::vector
+#include <memory>  // for std::shared_ptr
+#include <vector>  // for std::vector
 
 namespace D3D11ImageView
 {
@@ -18,8 +19,7 @@ namespace D3D11ImageView
 
     constexpr unsigned BytesPerPixel(DXGI_FORMAT format) noexcept
     {
-        return format == DXGI_FORMAT_R8_UNORM ? 1u :
-            format == DXGI_FORMAT_B8G8R8A8_UNORM ? 4u : 0u;
+        return format == DXGI_FORMAT_R8_UNORM ? 1u : format == DXGI_FORMAT_B8G8R8A8_UNORM ? 4u : 0u;
     }
 
     // 마지막 행 뒤의 여백은 제외한다. 잘못된 레이아웃이나 짧은 버퍼는 0을 반환한다.

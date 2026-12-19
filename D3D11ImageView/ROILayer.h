@@ -1,15 +1,15 @@
 ﻿#pragma once
-#include "ROI.h"
-
-#include <d2d1_1.h>    // for ID2D1SolidColorBrush
-#include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include "Camera.h"
 #include "Layer.h"
+#include "ROI.h"
 
+#include <d2d1_1.h>     // for ID2D1SolidColorBrush
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+#include <cstddef>  // for std::size_t
 #include <optional> // for std::optional
-#include <cstddef> // for std::size_t
-#include <vector> // for std::vector
+#include <vector>   // for std::vector
 
 namespace D3D11ImageView
 {
@@ -19,8 +19,7 @@ namespace D3D11ImageView
         ROILayer() = default;
         ~ROILayer() noexcept override;
 
-        // --- 레이어 수명과 렌더링 ---
-
+        // --- 레이어 수명과 렌더링 --- //
         RenderApi GetRenderApi() const noexcept override
         {
             return RenderApi::D2D;
@@ -30,6 +29,7 @@ namespace D3D11ImageView
         HRESULT Render(const FrameContext& frameContext) override;
         void Shutdown() noexcept override;
 
+        // --- ROI 목록 관리 --- //
         HRESULT AddROI(ROIInfo&& data) noexcept;
         HRESULT UpdateROI(ROIInfo&& data) noexcept;
         HRESULT RemoveROI(ROIId id) noexcept;
@@ -47,6 +47,8 @@ namespace D3D11ImageView
             ROIId id,
             ROIVisitor visitor,
             void* user) const noexcept;
+
+        // --- 편집 · 알림 --- //
         HRESULT SetROIEditMode(ROIEditMode mode) noexcept;
         HRESULT SetROIChangeCallback(ROIVisitor visitor, void* user) noexcept;
         HRESULT Edit(
@@ -55,12 +57,12 @@ namespace D3D11ImageView
             Point2D point,
             double dpi) noexcept;
 
-        // --- 선택 상태 ---
+        // --- 선택 상태 --- //
         HRESULT SetSelectedROI(ROIId id) noexcept;
         [[nodiscard]] ROIId GetSelectedROI() const noexcept;
 
     private:
-        // --- 선택 표시 그리기 ---
+        // --- 선택 표시 그리기 --- //
         std::optional<Point2D> m_hoverPoint;
 
         HRESULT DrawShape(
@@ -81,10 +83,7 @@ namespace D3D11ImageView
             D2D1_COLOR_F strokeColor,
             float strokeWidth);
 
-        void DrawSelectionHandle(
-            const FrameContext& frameContext,
-            Point2D imagePoint,
-            bool active = false);
+        void DrawSelectionHandle(const FrameContext& frameContext, Point2D imagePoint, bool active = false);
 
     private:
         enum class Drag
@@ -119,8 +118,7 @@ namespace D3D11ImageView
         ROIVisitor m_changeCallback = nullptr;
         void* m_changeUserData = nullptr;
 
-        // --- ROI 데이터 ---
-
+        // --- ROI 데이터 --- //
         // 등록 순서로 그리며, 뒤쪽 항목을 위에 표시한다.
         std::vector<ROIInfo> m_items;
 
@@ -130,8 +128,7 @@ namespace D3D11ImageView
         // 색상만 바꿔 모든 ROI의 채우기와 윤곽선에 재사용한다.
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brush;
 
-        // --- 레이어 상태 ---
-
+        // --- 레이어 상태 --- //
         bool m_initialized = false;
     };
 }

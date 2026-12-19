@@ -1,12 +1,12 @@
 ﻿#pragma once
 
-#include <d2d1.h> // for D2D1_COLOR_F
-
 #include <ShapeType/Rect2.h>
 #include <ShapeType/Circle2.h>
 #include <ShapeType/Ellipse2.h>
 #include <ShapeType/PolygonView.h>
 #include <ShapeType/Polygon.h>
+
+#include <d2d1.h> // for D2D1_COLOR_F
 
 #include <cstdint> // for std::uint64_t
 #include <variant> // for std::variant, std::get_if, std::get
@@ -27,8 +27,8 @@ namespace D3D11ImageView
     struct ROIStyle
     {
         // RGBA는 0~1 범위이며 알파를 미리 곱하지 않는다.
-        D2D1_COLOR_F m_strokeColor{ 0.0f, 1.0f, 0.0f, 1.0f };
-        D2D1_COLOR_F m_fillColor{ 0.0f, 1.0f, 0.0f, 0.15f };
+        D2D1_COLOR_F m_strokeColor{0.0f, 1.0f, 0.0f, 1.0f};
+        D2D1_COLOR_F m_fillColor{0.0f, 1.0f, 0.0f, 0.15f};
 
         float m_strokeWidth = 2.0f;
         bool m_fillEnabled = false;
@@ -54,14 +54,15 @@ namespace D3D11ImageView
             Core::ShapeType::Rect2d,
             Core::ShapeType::Polygon2d,
             Core::ShapeType::Circle2d,
-            Core::ShapeType::Ellipse2d> m_shape{};
+            Core::ShapeType::Ellipse2d>
+            m_shape{};
         ROIStyle m_style{};
         bool m_visible = true;
         bool m_selectable = true;
 
         static ROIInfo Copy(const ROIInput& input)
         {
-            ROIInfo item{ input.m_id, {}, input.m_style, input.m_visible, input.m_selectable };
+            ROIInfo item{input.m_id, {}, input.m_style, input.m_visible, input.m_selectable};
 
             if (const auto* rect = std::get_if<Core::ShapeType::Rect2d>(&input.m_shape))
             {
@@ -77,8 +78,7 @@ namespace D3D11ImageView
             }
             else
             {
-                item.m_shape = Core::ShapeType::Polygon2d(
-                    std::get<Core::ShapeType::PolygonView2d>(input.m_shape));
+                item.m_shape = Core::ShapeType::Polygon2d(std::get<Core::ShapeType::PolygonView2d>(input.m_shape));
             }
 
             return item;
@@ -87,7 +87,7 @@ namespace D3D11ImageView
         // 반환된 뷰는 이 객체의 꼭짓점을 참조한다.
         operator ROIInput() const
         {
-            ROIInput input{ m_id, {}, m_style, m_visible, m_selectable };
+            ROIInput input{m_id, {}, m_style, m_visible, m_selectable};
 
             if (const auto* rect = std::get_if<Core::ShapeType::Rect2d>(&m_shape))
             {
@@ -128,8 +128,5 @@ namespace D3D11ImageView
     };
 
     // 렌더 스레드에서 호출한다. 꼭짓점은 호출 중에만 유효하며 UI를 기다리지 않는다.
-    using ROIVisitor = void (*)(
-        ROIChange change,
-        const ROIInput& roi,
-        void* userData) noexcept;
+    using ROIVisitor = void (*)(ROIChange change, const ROIInput& roi, void* userData) noexcept;
 }

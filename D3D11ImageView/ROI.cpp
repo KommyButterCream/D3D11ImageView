@@ -1,4 +1,5 @@
 ﻿#include "ROI.h"
+
 #include <algorithm> // for std::max, std::clamp
 #include <cmath>     // for std::isfinite, std::abs, std::hypot, std::lerp, std::cos, std::sin
 #include <cstddef>   // for std::size_t
@@ -13,7 +14,7 @@ namespace D3D11ImageView
     {
         if (const auto* c = std::get_if<Core::ShapeType::Circle2d>(&item.m_shape))
         {
-            return { c->x, c->y, c->radius, c->radius, 0.0 };
+            return {c->x, c->y, c->radius, c->radius, 0.0};
         }
 
         return std::get<Core::ShapeType::Ellipse2d>(item.m_shape);
@@ -24,7 +25,7 @@ namespace D3D11ImageView
         // 타원 중심을 원점으로 옮기고 회전을 되돌린다.
         const double c = std::cos(e.angleRad), s = std::sin(e.angleRad);
 
-        return { (x-e.x)*c + (y-e.y)*s, (y-e.y)*c - (x-e.x)*s };
+        return {(x - e.x) * c + (y - e.y) * s, (y - e.y) * c - (x - e.x) * s};
     }
 
     HRESULT CopyROIInput(const ROIInput& input, ROIInfo& output) noexcept
@@ -64,15 +65,14 @@ namespace
 
     bool IsValidColor(const D2D1_COLOR_F& color) noexcept
     {
-        return IsValidColorComponent(color.r) && IsValidColorComponent(color.g) &&
-               IsValidColorComponent(color.b) && IsValidColorComponent(color.a);
+        return IsValidColorComponent(color.r) && IsValidColorComponent(color.g) && IsValidColorComponent(color.b) &&
+               IsValidColorComponent(color.a);
     }
 
     bool IsValidRectangle(const Core::ShapeType::Rect2d& rectangle) noexcept
     {
-        return std::isfinite(rectangle.left) && std::isfinite(rectangle.top) &&
-               std::isfinite(rectangle.right) && std::isfinite(rectangle.bottom) &&
-               rectangle.left < rectangle.right && rectangle.top < rectangle.bottom;
+        return std::isfinite(rectangle.left) && std::isfinite(rectangle.top) && std::isfinite(rectangle.right) &&
+               std::isfinite(rectangle.bottom) && rectangle.left < rectangle.right && rectangle.top < rectangle.bottom;
     }
 
     bool IsValidPolygon(const Core::ShapeType::PolygonView2d& polygon) noexcept
@@ -156,7 +156,7 @@ namespace D3D11ImageView::ROI::Validation
         if (const auto* e = std::get_if<Core::ShapeType::Ellipse2d>(&shape))
         {
             return std::isfinite(e->x) && std::isfinite(e->y) && std::isfinite(e->angleRad) &&
-                std::isfinite(e->radiusX) && std::isfinite(e->radiusY) && e->radiusX > 0 && e->radiusY > 0;
+                   std::isfinite(e->radiusX) && std::isfinite(e->radiusY) && e->radiusX > 0 && e->radiusY > 0;
         }
 
         if (const auto* polygon = std::get_if<Core::ShapeType::PolygonView2d>(&shape))
@@ -180,15 +180,13 @@ namespace D3D11ImageView::ROI::HitTest
         const Core::ShapeType::Point2d& point,
         double tolerance) noexcept
     {
-        if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
-            !std::isfinite(tolerance) || tolerance < 0.0)
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(tolerance) || tolerance < 0.0)
         {
             return false;
         }
 
-        if (!std::isfinite(rectangle.left) || !std::isfinite(rectangle.top) ||
-            !std::isfinite(rectangle.right) || !std::isfinite(rectangle.bottom) ||
-            rectangle.left >= rectangle.right || rectangle.top >= rectangle.bottom)
+        if (!std::isfinite(rectangle.left) || !std::isfinite(rectangle.top) || !std::isfinite(rectangle.right) ||
+            !std::isfinite(rectangle.bottom) || rectangle.left >= rectangle.right || rectangle.top >= rectangle.bottom)
         {
             return false;
         }
@@ -294,8 +292,8 @@ namespace D3D11ImageView::ROI::HitTest
     {
         constexpr double invalidDistance = std::numeric_limits<double>::infinity();
 
-        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(start.x) ||
-            !std::isfinite(start.y) || !std::isfinite(end.x) || !std::isfinite(end.y))
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(start.x) || !std::isfinite(start.y) ||
+            !std::isfinite(end.x) || !std::isfinite(end.y))
         {
             return invalidDistance;
         }
@@ -305,8 +303,7 @@ namespace D3D11ImageView::ROI::HitTest
         const double pointX = point.x - start.x;
         const double pointY = point.y - start.y;
 
-        if (!std::isfinite(segmentX) || !std::isfinite(segmentY) || !std::isfinite(pointX) ||
-            !std::isfinite(pointY))
+        if (!std::isfinite(segmentX) || !std::isfinite(segmentY) || !std::isfinite(pointX) || !std::isfinite(pointY))
         {
             return invalidDistance;
         }

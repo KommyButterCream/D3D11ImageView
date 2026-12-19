@@ -1,21 +1,19 @@
 ﻿#include "ImageView_Impl.h"
 
-#include <atomic> // for std::memory_order_relaxed
-#include <cstdint> // for std::uint8_t, std::uint32_t, std::uint64_t
-#include <cstddef> // for std::size_t
-#include <new>     // for std::bad_alloc
-#include <memory>  // for std::unique_ptr, std::make_unique
+#include <atomic>   // for std::memory_order_relaxed
+#include <cmath>    // for std::isfinite
+#include <cstddef>  // for std::size_t
+#include <cstdint>  // for std::uint8_t, std::uint32_t, std::uint64_t
+#include <limits>   // for std::numeric_limits
+#include <memory>   // for std::unique_ptr, std::make_unique
+#include <mutex>    // for std::lock_guard, std::mutex
+#include <new>      // for std::bad_alloc
 #include <optional> // for std::optional
-#include <span>    // for std::span
-#include <utility> // for std::move
-#include <cmath> // for std::isfinite
-#include <limits> // for std::numeric_limits
-#include <vector> // for std::vector
-#include <mutex> // for std::lock_guard, std::mutex
+#include <span>     // for std::span
+#include <utility>  // for std::move
 
 namespace D3D11ImageView
 {
-
     // --- 윈도우 · 상태 조회 --- //
     HRESULT ImageView_Impl::GetLastResult() const noexcept
     {
@@ -34,8 +32,7 @@ namespace D3D11ImageView
         return m_presentedFrameCount.load(std::memory_order_relaxed);
     }
 
-    HRESULT ImageView_Impl::SetRenderErrorCallback(
-        RenderErrorCallback callback, void* userData) noexcept
+    HRESULT ImageView_Impl::SetRenderErrorCallback(RenderErrorCallback callback, void* userData) noexcept
     {
         const HRESULT result = CheckThread();
 
@@ -95,13 +92,13 @@ namespace D3D11ImageView
 
         // 호출자의 핸들은 유지하고 DLL이 소유할 별도 핸들을 만든다.
         if (!DuplicateHandle(
-            process,             // 원본 핸들이 유효한 프로세스
-            sharedHandle,        // 호출자가 소유한 원본 핸들
-            process,             // 복제 핸들을 사용할 프로세스
-            &duplicatedHandle,   // 복제 결과
-            0,                   // SAME_ACCESS 사용 시 무시됨
-            FALSE,               // 자식 프로세스에 상속하지 않음
-            DUPLICATE_SAME_ACCESS))
+                process,             // 원본 핸들이 유효한 프로세스
+                sharedHandle,        // 호출자가 소유한 원본 핸들
+                process,             // 복제 핸들을 사용할 프로세스
+                &duplicatedHandle,   // 복제 결과
+                0,                   // SAME_ACCESS 사용 시 무시됨
+                FALSE,               // 자식 프로세스에 상속하지 않음
+                DUPLICATE_SAME_ACCESS))
         {
             return HRESULT_FROM_WIN32(GetLastError());
         }
@@ -147,24 +144,22 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageView_Impl::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
+    HRESULT ImageView_Impl::SetImageBGRA8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
     {
-        return PostImageCommand(
-            DXGI_FORMAT_B8G8R8A8_UNORM,
-            width,
-            height,
-            stride,
-            pixels);
+        return PostImageCommand(DXGI_FORMAT_B8G8R8A8_UNORM, width, height, stride, pixels);
     }
 
-    HRESULT ImageView_Impl::SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
+    HRESULT ImageView_Impl::SetImageGray8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
     {
-        return PostImageCommand(
-            DXGI_FORMAT_R8_UNORM,
-            width,
-            height,
-            stride,
-            pixels);
+        return PostImageCommand(DXGI_FORMAT_R8_UNORM, width, height, stride, pixels);
     }
 
     HRESULT ImageView_Impl::ClearImage() noexcept
@@ -186,11 +181,7 @@ namespace D3D11ImageView
 
         std::unique_ptr<TexturePoolRegistration> registration;
 
-        const HRESULT createResult = CreateTexturePoolRegistration(
-            kind,
-            slots,
-            onFrameReturned,
-            registration);
+        const HRESULT createResult = CreateTexturePoolRegistration(kind, slots, onFrameReturned, registration);
 
         if (FAILED(createResult))
         {
@@ -391,23 +382,6 @@ namespace D3D11ImageView
     }
 
     // --- 십자선 --- //
-    HRESULT ImageView_Impl::PostCrosshair(Point2D point, D2D1_COLOR_F color)
-    {
-        RenderCommand command(RenderCommand::Type::Crosshair);
-        auto& overlay = command.Overlay();
-        overlay.m_point = point;
-        overlay.m_color = color;
-        const HRESULT result = PostRenderCommand(std::move(command));
-
-        if (SUCCEEDED(result))
-        {
-            m_pointer.m_crosshairPoint = point;
-            m_pointer.m_crosshairColor = color;
-        }
-
-        return result;
-    }
-
     HRESULT ImageView_Impl::SetCrosshairEnabled(bool enabled)
     {
         const HRESULT ready = CheckReady();
@@ -417,11 +391,11 @@ namespace D3D11ImageView
             return ready;
         }
 
-        Point2D point{ -1, -1 };
+        Point2D point{-1, -1};
         POINT cursor{};
 
-        if (enabled && m_inputEnabled && GetCursorPos(&cursor) &&
-            WindowFromPoint(cursor) == m_window && ScreenToClient(m_window, &cursor))
+        if (enabled && m_inputEnabled && GetCursorPos(&cursor) && WindowFromPoint(cursor) == m_window &&
+            ScreenToClient(m_window, &cursor))
         {
             point = TrackPointer(cursor);
         }
@@ -446,7 +420,7 @@ namespace D3D11ImageView
             return ready;
         }
 
-        for (float value : { color.r, color.g, color.b, color.a })
+        for (float value : {color.r, color.g, color.b, color.a})
         {
             if (!(value >= 0 && value <= 1))
             {
@@ -551,46 +525,6 @@ namespace D3D11ImageView
     }
 
     // --- ROI 목록 관리 --- //
-    HRESULT ImageView_Impl::PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept
-    {
-        const HRESULT readyResult = CheckReady();
-
-        if (FAILED(readyResult))
-        {
-            return readyResult;
-        }
-
-        if (type != RenderCommand::Type::AddROI &&
-            type != RenderCommand::Type::UpdateROI)
-        {
-            return E_INVALIDARG;
-        }
-
-        try
-        {
-            RenderCommand command(type);
-            auto& roi = command.ROI();
-            roi.m_item = std::make_unique<ROIInfo>();
-
-            const HRESULT copyResult = CopyROIInput(input, *roi.m_item);
-
-            if (FAILED(copyResult))
-            {
-                return copyResult;
-            }
-
-            return PostRenderCommandAndWait(std::move(command));
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        catch (...)
-        {
-            return E_FAIL;
-        }
-    }
-
     HRESULT ImageView_Impl::AddROI(const ROIInput& input)
     {
         return PostROICommand(RenderCommand::Type::AddROI, input);
@@ -643,6 +577,47 @@ namespace D3D11ImageView
         return PostRenderCommandAndWait(std::move(command), &id);
     }
 
+    HRESULT ImageView_Impl::SetROIEditMode(ROIEditMode mode)
+    {
+        RenderCommand command(RenderCommand::Type::SetROIEditMode);
+        command.ROI().m_mode = mode;
+        const HRESULT result = PostRenderCommandAndWait(std::move(command));
+
+        if (SUCCEEDED(result))
+        {
+            m_roiInput.m_mode = mode;
+            ReleaseEditCapture();
+        }
+
+        return result;
+    }
+
+    HRESULT ImageView_Impl::SetROIChangeCallback(ROIVisitor callback, void* userData)
+    {
+        RenderCommand command(RenderCommand::Type::SetROIChangeCallback);
+        auto& roi = command.ROI();
+        roi.m_visitor = callback;
+        roi.m_userData = userData;
+
+        return PostRenderCommandAndWait(std::move(command));
+    }
+
+    HRESULT ImageView_Impl::QueryROI(
+        ROIQuery query,
+        ROIId id,
+        ROIVisitor callback,
+        void* userData)
+    {
+        RenderCommand command(RenderCommand::Type::QueryROI);
+        auto& roi = command.ROI();
+        roi.m_query = query;
+        roi.m_id = id;
+        roi.m_visitor = callback;
+        roi.m_userData = userData;
+
+        return PostRenderCommandAndWait(std::move(command));
+    }
+
     // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView_Impl::FitImage() noexcept
     {
@@ -667,10 +642,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (!std::isfinite(viewPoint.m_x) ||
-            !std::isfinite(viewPoint.m_y) ||
-            !std::isfinite(factor) ||
-            factor <= 0.0)
+        if (!std::isfinite(viewPoint.m_x) || !std::isfinite(viewPoint.m_y) || !std::isfinite(factor) || factor <= 0.0)
         {
             return E_INVALIDARG;
         }
@@ -692,8 +664,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (!std::isfinite(viewDelta.m_x) ||
-            !std::isfinite(viewDelta.m_y))
+        if (!std::isfinite(viewDelta.m_x) || !std::isfinite(viewDelta.m_y))
         {
             return E_INVALIDARG;
         }
@@ -785,9 +756,7 @@ namespace D3D11ImageView
             return result;
         }
 
-        return m_viewState == ViewState::Running && !m_lifecycleBusy
-            ? S_OK
-            : E_UNEXPECTED;
+        return m_viewState == ViewState::Running && !m_lifecycleBusy ? S_OK : E_UNEXPECTED;
     }
 
     void ImageView_Impl::RecordError(HRESULT result) noexcept
@@ -818,8 +787,7 @@ namespace D3D11ImageView
 
         for (const auto& slot : slots)
         {
-            if (slot.m_sharedHandle == nullptr ||
-                slot.m_sharedHandle == INVALID_HANDLE_VALUE)
+            if (slot.m_sharedHandle == nullptr || slot.m_sharedHandle == INVALID_HANDLE_VALUE)
             {
                 return E_INVALIDARG;
             }
@@ -850,13 +818,13 @@ namespace D3D11ImageView
                 HANDLE duplicatedHandle = nullptr;
 
                 if (!DuplicateHandle(
-                    process,
-                    slot.m_sharedHandle,
-                    process,
-                    &duplicatedHandle,
-                    0,
-                    FALSE,
-                    DUPLICATE_SAME_ACCESS))
+                        process,
+                        slot.m_sharedHandle,
+                        process,
+                        &duplicatedHandle,
+                        0,
+                        FALSE,
+                        DUPLICATE_SAME_ACCESS))
                 {
                     return HRESULT_FROM_WIN32(GetLastError());
                 }
@@ -922,6 +890,45 @@ namespace D3D11ImageView
     }
 
     // --- 명령 큐 · 동기 완료 --- //
+    HRESULT ImageView_Impl::PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept
+    {
+        const HRESULT readyResult = CheckReady();
+
+        if (FAILED(readyResult))
+        {
+            return readyResult;
+        }
+
+        if (type != RenderCommand::Type::AddROI && type != RenderCommand::Type::UpdateROI)
+        {
+            return E_INVALIDARG;
+        }
+
+        try
+        {
+            RenderCommand command(type);
+            auto& roi = command.ROI();
+            roi.m_item = std::make_unique<ROIInfo>();
+
+            const HRESULT copyResult = CopyROIInput(input, *roi.m_item);
+
+            if (FAILED(copyResult))
+            {
+                return copyResult;
+            }
+
+            return PostRenderCommandAndWait(std::move(command));
+        }
+        catch (const std::bad_alloc&)
+        {
+            return E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return E_FAIL;
+        }
+    }
+
     HRESULT ImageView_Impl::PostImageCommand(
         DXGI_FORMAT format,
         UINT width,
@@ -946,7 +953,7 @@ namespace D3D11ImageView
         {
             RenderCommand command(RenderCommand::Type::SetImage);
             auto& image = command.Image();
-            image.m_size = { width, height };
+            image.m_size = {width, height};
             image.m_stride = stride;
             image.m_format = format;
 
@@ -965,44 +972,21 @@ namespace D3D11ImageView
         }
     }
 
-    HRESULT ImageView_Impl::SetROIEditMode(ROIEditMode mode)
+    // --- 포인터 표시 · 컨텍스트 메뉴 --- //
+    HRESULT ImageView_Impl::PostCrosshair(Point2D point, D2D1_COLOR_F color)
     {
-        RenderCommand command(RenderCommand::Type::SetROIEditMode);
-        command.ROI().m_mode = mode;
-        const HRESULT result = PostRenderCommandAndWait(std::move(command));
+        RenderCommand command(RenderCommand::Type::Crosshair);
+        auto& overlay = command.Overlay();
+        overlay.m_point = point;
+        overlay.m_color = color;
+        const HRESULT result = PostRenderCommand(std::move(command));
 
         if (SUCCEEDED(result))
         {
-            m_roiInput.m_mode = mode;
-            ReleaseEditCapture();
+            m_pointer.m_crosshairPoint = point;
+            m_pointer.m_crosshairColor = color;
         }
 
         return result;
-    }
-
-    HRESULT ImageView_Impl::SetROIChangeCallback(ROIVisitor callback, void* userData)
-    {
-        RenderCommand command(RenderCommand::Type::SetROIChangeCallback);
-        auto& roi = command.ROI();
-        roi.m_visitor = callback;
-        roi.m_userData = userData;
-
-        return PostRenderCommandAndWait(std::move(command));
-    }
-
-    HRESULT ImageView_Impl::QueryROI(
-        ROIQuery query,
-        ROIId id,
-        ROIVisitor callback,
-        void* userData)
-    {
-        RenderCommand command(RenderCommand::Type::QueryROI);
-        auto& roi = command.ROI();
-        roi.m_query = query;
-        roi.m_id = id;
-        roi.m_visitor = callback;
-        roi.m_userData = userData;
-
-        return PostRenderCommandAndWait(std::move(command));
     }
 }

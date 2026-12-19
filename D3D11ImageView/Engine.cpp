@@ -1,18 +1,19 @@
-﻿#include "ROI.h"
-#include "Engine.h"
-#include "ImageLayer.h"
+﻿#include "Engine.h"
+
 #include "FrameContext.h"
+#include "ImageLayer.h"
+#include "ROI.h"
 #include "ROILayer.h"
 #include "UILayer.h"
 
-#include <memory>    // for std::unique_ptr, std::make_unique
-#include <new>       // for std::bad_alloc
-#include <vector>    // for std::vector
-#include <utility>   // for std::move
-#include <cstdint>   // for std::uint64_t
+#include <cmath>    // for std::isfinite
+#include <cstdint>  // for std::uint64_t
+#include <memory>   // for std::unique_ptr, std::make_unique
+#include <new>      // for std::bad_alloc
 #include <optional> // for std::optional
-#include <span>      // for std::span
-#include <cmath>     // for std::isfinite
+#include <span>     // for std::span
+#include <utility>  // for std::move
+#include <vector>   // for std::vector
 
 #pragma comment(lib, "D3D11.lib")
 #pragma comment(lib, "D2D1.lib")
@@ -60,10 +61,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
 
-        result = context.CreateBitmapFromDxgiSurface(
-            surface.Get(),
-            &properties,
-            bitmap.GetAddressOf());
+        result = context.CreateBitmapFromDxgiSurface(surface.Get(), &properties, bitmap.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -75,6 +73,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    // --- 생성 · 소멸 --- //
     Engine::Engine() = default;
 
     Engine::~Engine() noexcept
@@ -82,6 +81,7 @@ namespace D3D11ImageView
         Shutdown();
     }
 
+    // --- 초기화 · 종료 --- //
     HRESULT Engine::Initialize(HWND window)
     {
         if (!IsWindow(window))
@@ -96,10 +96,7 @@ namespace D3D11ImageView
 
         const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 
-        const D3D_FEATURE_LEVEL requestedLevels[] =
-        {
-            D3D_FEATURE_LEVEL_11_0
-        };
+        const D3D_FEATURE_LEVEL requestedLevels[] = {D3D_FEATURE_LEVEL_11_0};
 
         Microsoft::WRL::ComPtr<ID3D11Device> device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
@@ -133,10 +130,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1Factory1> d2dFactory;
 
-        result = D2D1CreateFactory(
-            D2D1_FACTORY_TYPE_SINGLE_THREADED,
-            factoryOptions,
-            d2dFactory.GetAddressOf());
+        result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factoryOptions, d2dFactory.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -145,9 +139,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice;
 
-        result = d2dFactory->CreateDevice(
-            dxgiDevice.Get(),
-            d2dDevice.GetAddressOf());
+        result = d2dFactory->CreateDevice(dxgiDevice.Get(), d2dDevice.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -156,9 +148,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dContext;
 
-        result = d2dDevice->CreateDeviceContext(
-            D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            d2dContext.GetAddressOf());
+        result = d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dContext.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -272,10 +262,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> d2dTargetBitmap;
 
-        result = CreateD2DTargetBitmap(
-            *d2dContext.Get(),
-            *backBuffer.Get(),
-            d2dTargetBitmap);
+        result = CreateD2DTargetBitmap(*d2dContext.Get(), *backBuffer.Get(), d2dTargetBitmap);
 
         if (FAILED(result))
         {
@@ -409,6 +396,7 @@ namespace D3D11ImageView
         m_fitToView = true;
     }
 
+    // --- 비동기 LOD --- //
     HRESULT Engine::SetLodWakeEvent(HANDLE wakeEvent) noexcept
     {
         if (m_imageLayer == nullptr)
@@ -436,6 +424,7 @@ namespace D3D11ImageView
         return m_imageLayer != nullptr && m_imageLayer->HasPendingTileUploads();
     }
 
+    // --- 레이어 등록 --- //
     HRESULT Engine::AddLayer(std::unique_ptr<Layer> layer)
     {
         if (!layer)
@@ -454,6 +443,7 @@ namespace D3D11ImageView
             if (FAILED(result))
             {
                 layer->Shutdown();
+
                 return result;
             }
 
@@ -481,6 +471,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    // --- 포인터 표시 · 컨텍스트 메뉴 --- //
     void Engine::SetInspector(Point2D point) noexcept
     {
         if (m_uiLayer)
@@ -504,11 +495,7 @@ namespace D3D11ImageView
             // 메뉴가 마우스 이동을 받는 동안 이전 ROI 강조가 남지 않도록 한다.
             if (m_roiLayer)
             {
-                m_roiLayer->Edit(
-                    EditAction::Leave,
-                    m_camera,
-                    position,
-                    1.0);
+                m_roiLayer->Edit(EditAction::Leave, m_camera, position, 1.0);
             }
 
             m_uiLayer->OpenContextMenu(position, layout);
@@ -531,6 +518,7 @@ namespace D3D11ImageView
         }
     }
 
+    // --- ROI 목록 관리 --- //
     HRESULT Engine::AddROI(ROIInfo&& data) noexcept
     {
         if (m_roiLayer == nullptr)
@@ -597,7 +585,11 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::QueryROI(ROIQuery query, ROIId id, ROIVisitor visitor, void* user) noexcept
+    HRESULT Engine::QueryROI(
+        ROIQuery query,
+        ROIId id,
+        ROIVisitor visitor,
+        void* user) noexcept
     {
         return m_roiLayer ? m_roiLayer->QueryROI(query, id, visitor, user) : E_UNEXPECTED;
     }
@@ -634,9 +626,7 @@ namespace D3D11ImageView
             return E_UNEXPECTED;
         }
 
-        if (!std::isfinite(viewPoint.m_x) ||
-            !std::isfinite(viewPoint.m_y) ||
-            !std::isfinite(dpiScale) ||
+        if (!std::isfinite(viewPoint.m_x) || !std::isfinite(viewPoint.m_y) || !std::isfinite(dpiScale) ||
             dpiScale <= 0.0)
         {
             return E_INVALIDARG;
@@ -647,15 +637,13 @@ namespace D3D11ImageView
         // 이미지가 없으면 화면에 표시하지 않는 ROI도 선택하지 않는다.
         if (HasImage())
         {
-            selectedId = m_roiLayer->HitTest(
-                m_camera,
-                viewPoint,
-                dpiScale);
+            selectedId = m_roiLayer->HitTest(m_camera, viewPoint, dpiScale);
         }
 
         return m_roiLayer->SetSelectedROI(selectedId);
     }
 
+    // --- 프레임 갱신 · 출력 --- //
     bool Engine::Update(double deltaSeconds) noexcept
     {
         // 두 애니메이션 모두 갱신한 뒤 다음 프레임이 필요한지 판단한다.
@@ -667,8 +655,7 @@ namespace D3D11ImageView
 
     HRESULT Engine::Render()
     {
-        if (!m_context || !m_swapChain || !m_renderTargetView ||
-            !m_d2dContext || !m_d2dTargetBitmap || !m_writeFactory)
+        if (!m_context || !m_swapChain || !m_renderTargetView || !m_d2dContext || !m_d2dTargetBitmap || !m_writeFactory)
         {
             return E_UNEXPECTED;
         }
@@ -695,13 +682,7 @@ namespace D3D11ImageView
         viewport.MinDepth = 0.0f;
         viewport.MaxDepth = 1.0f;
 
-        constexpr float clearColor[] =
-        {
-            24.0f / 255.0f,
-            25.0f / 255.0f,
-            28.0f / 255.0f,
-            1.0f
-        };
+        constexpr float clearColor[] = {24.0f / 255.0f, 25.0f / 255.0f, 28.0f / 255.0f, 1.0f};
 
         // 배경은 프레임 시작 시 한 번만 지운다.
         m_context->ClearRenderTargetView(m_renderTargetView.Get(), clearColor);
@@ -724,16 +705,13 @@ namespace D3D11ImageView
 
         const float dpiScale = static_cast<float>(dpi) / 96.0f;
 
-        const FrameContext frameContext
-        {
-            *m_context.Get(),
+        const FrameContext frameContext{*m_context.Get(),
             m_camera,
             description.Width,
             description.Height,
             *m_d2dContext.Get(),
             *m_writeFactory.Get(),
-            dpiScale
-        };
+            dpiScale};
 
         for (const auto& layer : m_layers)
         {
@@ -746,16 +724,12 @@ namespace D3D11ImageView
 
             switch (layer->GetRenderApi())
             {
-            case RenderApi::D3D11:
-            {
+            case RenderApi::D3D11: {
                 m_context->ClearState();
 
                 ID3D11RenderTargetView* renderTarget = m_renderTargetView.Get();
 
-                m_context->OMSetRenderTargets(
-                    1,
-                    &renderTarget,
-                    nullptr);
+                m_context->OMSetRenderTargets(1, &renderTarget, nullptr);
 
                 m_context->RSSetViewports(1, &viewport);
 
@@ -764,20 +738,14 @@ namespace D3D11ImageView
                 break;
             }
 
-            case RenderApi::D2D:
-            {
+            case RenderApi::D2D: {
                 m_context->OMSetRenderTargets(0, nullptr, nullptr);
 
                 m_d2dContext->SetTarget(m_d2dTargetBitmap.Get());
                 m_d2dContext->SetDpi(96.0f, 96.0f);
                 m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
 
-                constexpr D2D1_MATRIX_3X2_F identity
-                {
-                    1.0f, 0.0f,
-                    0.0f, 1.0f,
-                    0.0f, 0.0f
-                };
+                constexpr D2D1_MATRIX_3X2_F identity{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
 
                 m_d2dContext->SetTransform(identity);
                 m_d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -825,6 +793,11 @@ namespace D3D11ImageView
 
         // 프레임을 출력하지 않고 표시 재개가 가능한지 확인한다.
         return m_swapChain->Present(0, DXGI_PRESENT_TEST);
+    }
+
+    HRESULT Engine::GetDeviceRemovedReason() const noexcept
+    {
+        return m_device ? m_device->GetDeviceRemovedReason() : E_UNEXPECTED;
     }
 
     HRESULT Engine::Resize(UINT width, UINT height)
@@ -881,10 +854,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> d2dTargetBitmap;
 
-        result = CreateD2DTargetBitmap(
-            *m_d2dContext.Get(),
-            *backBuffer.Get(),
-            d2dTargetBitmap);
+        result = CreateD2DTargetBitmap(*m_d2dContext.Get(), *backBuffer.Get(), d2dTargetBitmap);
 
         if (FAILED(result))
         {
@@ -905,6 +875,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    // --- 외부 텍스처 입력 --- //
     HRESULT Engine::SetImageTexture(ID3D11Texture2D* texture)
     {
         if (!m_context || m_imageLayer == nullptr)
@@ -924,7 +895,34 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT Engine::RegisterTexturePool(std::uint64_t poolGeneration, std::span<const TexturePoolSlot> slots, TextureHandleKind kind) noexcept
+    HRESULT Engine::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
+    {
+        if (!m_context || m_imageLayer == nullptr)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const ImageSize previousSize = m_imageLayer->GetImageSize();
+
+        const HRESULT result =
+            m_imageLayer->SetImageSharedTexture(*m_context.Get(), sharedHandle, acquireKey, releaseKey);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
+        UpdateCameraForImage(previousSize != m_imageLayer->GetImageSize());
+
+        return S_OK;
+    }
+
+    // --- 공유 텍스처 풀 --- //
+    HRESULT Engine::RegisterTexturePool(
+        std::uint64_t poolGeneration,
+        std::span<const TexturePoolSlot> slots,
+        TextureHandleKind kind) noexcept
     {
         if (m_imageLayer == nullptr)
         {
@@ -993,42 +991,7 @@ namespace D3D11ImageView
         return result;
     }
 
-    HRESULT Engine::SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey)
-    {
-        if (!m_context || m_imageLayer == nullptr)
-        {
-            return E_UNEXPECTED;
-        }
-
-        const ImageSize previousSize = m_imageLayer->GetImageSize();
-
-        const HRESULT result = m_imageLayer->SetImageSharedTexture(
-            *m_context.Get(),
-            sharedHandle,
-            acquireKey,
-            releaseKey);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 같은 크기의 새 프레임은 사용자의 줌·팬과 애니메이션을 유지한다.
-        UpdateCameraForImage(previousSize != m_imageLayer->GetImageSize());
-
-        return S_OK;
-    }
-
-    HRESULT Engine::GetDeviceRemovedReason() const noexcept
-    {
-        return m_device ? m_device->GetDeviceRemovedReason() : E_UNEXPECTED;
-    }
-
-    SharedImage Engine::OriginalImage() const noexcept
-    {
-        return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;
-    }
-
+    // --- CPU 이미지 입력 · 표시 상태 --- //
     void Engine::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
     {
         if (m_imageLayer)
@@ -1054,6 +1017,11 @@ namespace D3D11ImageView
         return result;
     }
 
+    SharedImage Engine::OriginalImage() const noexcept
+    {
+        return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;
+    }
+
     void Engine::ClearImage() noexcept
     {
         StopAnimation();
@@ -1075,6 +1043,7 @@ namespace D3D11ImageView
         }
 
         m_imageLayer->SetVisible(visible);
+
         return true;
     }
 
@@ -1083,6 +1052,7 @@ namespace D3D11ImageView
         return m_imageLayer != nullptr && m_imageLayer->IsVisible();
     }
 
+    // --- 카메라 · 애니메이션 --- //
     bool Engine::FitImage() noexcept
     {
         if (!HasImage() || !m_camera.Fit())

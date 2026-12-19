@@ -56,11 +56,8 @@ namespace D3D11ImageView
             m_lod.m_displayed = readyLevel;
         }
 
-        TileFrame tiles
-        {
-            camera.ViewToImage({ 0.0, 0.0 }),
-            camera.ViewToImage({ static_cast<double>(frame.m_viewWidth), static_cast<double>(frame.m_viewHeight) })
-        };
+        TileFrame tiles{camera.ViewToImage({0.0, 0.0}),
+            camera.ViewToImage({static_cast<double>(frame.m_viewWidth), static_cast<double>(frame.m_viewHeight)})};
 
         // 새 LOD 준비를 우선하되 이전 LOD의 보이는 타일도 보호한다.
         bool readyComplete = false;
@@ -206,8 +203,12 @@ namespace D3D11ImageView
         const double scaleY = static_cast<double>(imageSize.m_height) / size.m_height;
 
         return m_tileCache.TryGetVisibleTileRange(
-            tiles.m_topLeft.m_x / scaleX, tiles.m_topLeft.m_y / scaleY,
-            tiles.m_bottomRight.m_x / scaleX, tiles.m_bottomRight.m_y / scaleY, range, level);
+            tiles.m_topLeft.m_x / scaleX,
+            tiles.m_topLeft.m_y / scaleY,
+            tiles.m_bottomRight.m_x / scaleX,
+            tiles.m_bottomRight.m_y / scaleY,
+            range,
+            level);
     }
 
     HRESULT ImageLayer::PrepareVisibleTiles(TileFrame& tiles, std::uint32_t level, bool& complete)
@@ -257,10 +258,7 @@ namespace D3D11ImageView
         return S_OK;
     }
 
-    HRESULT ImageLayer::DrawVisibleTiles(
-        const FrameContext& frame,
-        const TileFrame& tiles,
-        std::uint32_t level)
+    HRESULT ImageLayer::DrawVisibleTiles(const FrameContext& frame, const TileFrame& tiles, std::uint32_t level)
     {
         TileCache::LodSize lodSize{};
         TileCache::TileRange range{};
@@ -310,11 +308,7 @@ namespace D3D11ImageView
                 const float uvOffsetX = static_cast<float>(region.m_x - uploadRegion.m_x) / textureWidth;
                 const float uvOffsetY = static_cast<float>(region.m_y - uploadRegion.m_y) / textureHeight;
 
-                const ImageRegion imageRegion
-                {
-                    { left, top }, { right, bottom },
-                    uvScaleX, uvScaleY, uvOffsetX, uvOffsetY
-                };
+                const ImageRegion imageRegion{{left, top}, {right, bottom}, uvScaleX, uvScaleY, uvOffsetX, uvOffsetY};
 
                 DrawImageRegion(frame, imageView, imageRegion);
             }

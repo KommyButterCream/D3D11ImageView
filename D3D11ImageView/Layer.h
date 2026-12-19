@@ -1,8 +1,8 @@
 #pragma once
 
-#include <d3d11.h> // for ID3D11Device, HRESULT
-
 #include "FrameContext.h"
+
+#include <d3d11.h> // for ID3D11Device, HRESULT
 
 namespace D3D11ImageView
 {

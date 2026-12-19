@@ -1,20 +1,18 @@
 ﻿#include "ImageView.h"
+
 #include "ImageView_Impl.h"
 
-#include <cstdint>   // for std::uint8_t, std::uint64_t
-#include <memory>    // for std::make_unique, std::unique_ptr
+#include <cstdint>  // for std::uint8_t, std::uint64_t
+#include <memory>   // for std::make_unique, std::unique_ptr
 #include <optional> // for std::nullopt
-#include <span>      // for std::span
-#include <utility>   // for std::move
+#include <span>     // for std::span
+#include <utility>  // for std::move
 
 namespace D3D11ImageView
 {
-
     // --- 생성 · 소멸 --- //
-    ImageView::ImageView()
-        : m_impl(std::make_unique<ImageView_Impl>())
+    ImageView::ImageView() : m_impl(std::make_unique<ImageView_Impl>())
     {
-
     }
 
     ImageView::~ImageView() noexcept = default;
@@ -86,12 +84,20 @@ namespace D3D11ImageView
         return m_impl->SetCpuLodBudgetBytes(std::nullopt);
     }
 
-    HRESULT ImageView::SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
+    HRESULT ImageView::SetImageBGRA8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
     {
         return m_impl->SetImageBGRA8(width, height, stride, pixels);
     }
 
-    HRESULT ImageView::SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels)
+    HRESULT ImageView::SetImageGray8(
+        UINT width,
+        UINT height,
+        UINT stride,
+        std::span<const std::uint8_t> pixels)
     {
         return m_impl->SetImageGray8(width, height, stride, pixels);
     }
@@ -125,14 +131,14 @@ namespace D3D11ImageView
         return m_impl->SubmitTextureFrame(frame);
     }
 
-    void ImageView::AbortRendering(HRESULT failure) noexcept
-    {
-        m_impl->AbortRendering(failure);
-    }
-
     HRESULT ImageView::UnregisterTexturePool(std::uint64_t poolGeneration)
     {
         return m_impl->UnregisterTexturePool(poolGeneration);
+    }
+
+    void ImageView::AbortRendering(HRESULT failure) noexcept
+    {
+        m_impl->AbortRendering(failure);
     }
 
     // --- 레이어 · 표시 --- //
@@ -248,6 +254,31 @@ namespace D3D11ImageView
         return m_impl->GetSelectedROI(id);
     }
 
+    HRESULT ImageView::SetROIEditMode(ROIEditMode mode)
+    {
+        return m_impl->SetROIEditMode(mode);
+    }
+
+    HRESULT ImageView::SetROIChangeCallback(ROIVisitor callback, void* userData)
+    {
+        return m_impl->SetROIChangeCallback(callback, userData);
+    }
+
+    HRESULT ImageView::ReadROI(ROIId id, ROIVisitor callback, void* userData)
+    {
+        return m_impl->QueryROI(ROIQuery::Single, id, callback, userData);
+    }
+
+    HRESULT ImageView::ReadSelectedROI(ROIVisitor callback, void* userData)
+    {
+        return m_impl->QueryROI(ROIQuery::Selected, 0, callback, userData);
+    }
+
+    HRESULT ImageView::ReadAllROIs(ROIVisitor callback, void* userData)
+    {
+        return m_impl->QueryROI(ROIQuery::All, 0, callback, userData);
+    }
+
     // --- 카메라 · 애니메이션 --- //
     HRESULT ImageView::FitImage() noexcept
     {
@@ -283,30 +314,5 @@ namespace D3D11ImageView
     HRESULT ImageView::RequestRender() noexcept
     {
         return m_impl->RequestRender();
-    }
-
-    HRESULT ImageView::SetROIEditMode(ROIEditMode mode)
-    {
-        return m_impl->SetROIEditMode(mode);
-    }
-
-    HRESULT ImageView::SetROIChangeCallback(ROIVisitor callback, void* userData)
-    {
-        return m_impl->SetROIChangeCallback(callback, userData);
-    }
-
-    HRESULT ImageView::ReadROI(ROIId id, ROIVisitor callback, void* userData)
-    {
-        return m_impl->QueryROI(ROIQuery::Single, id, callback, userData);
-    }
-
-    HRESULT ImageView::ReadSelectedROI(ROIVisitor callback, void* userData)
-    {
-        return m_impl->QueryROI(ROIQuery::Selected, 0, callback, userData);
-    }
-
-    HRESULT ImageView::ReadAllROIs(ROIVisitor callback, void* userData)
-    {
-        return m_impl->QueryROI(ROIQuery::All, 0, callback, userData);
     }
 }

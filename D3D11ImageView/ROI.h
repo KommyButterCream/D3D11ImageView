@@ -1,5 +1,7 @@
 ﻿#pragma once
+
 #include "ROITypes.h"
+
 #include <ShapeType/Point2.h>
 #include <ShapeType/Polygon.h>
 #include <ShapeType/PolygonView.h>

@@ -1,15 +1,14 @@
 ﻿#include "ImageView_Impl.h"
 
-#include <mutex>     // for std::lock_guard, std::mutex
 #include <climits>   // for INT_MAX
 #include <cwchar>    // for std::swprintf
 #include <exception> // for std::terminate
+#include <mutex>     // for std::lock_guard, std::mutex
 
 #pragma comment(lib, "User32.lib")
 
 namespace D3D11ImageView
 {
-
     // --- 생성 · 소멸 --- //
     ImageView_Impl::~ImageView_Impl() noexcept
     {
@@ -51,8 +50,10 @@ namespace D3D11ImageView
             return result;
         }
 
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                &ModuleAnchor, &m_module))
+        if (!GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                &ModuleAnchor,
+                &m_module))
         {
             return HRESULT_FROM_WIN32(GetLastError());
         }
@@ -83,10 +84,19 @@ namespace D3D11ImageView
         m_lastResult = S_OK;
         m_viewState = ViewState::Creating;
         m_lifecycleBusy = true;
-        const HWND window = CreateWindowExW(0, m_className, L"D3D11ImageView",
-                                            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP,
-                                            bounds.left, bounds.top, bounds.right - bounds.left,
-                                            bounds.bottom - bounds.top, parent, nullptr, m_module, this);
+        const HWND window = CreateWindowExW(
+            0,
+            m_className,
+            L"D3D11ImageView",
+            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            parent,
+            nullptr,
+            m_module,
+            this);
         m_lifecycleBusy = false;
 
         if (!window || window != m_window || m_viewState == ViewState::Closing)
@@ -190,8 +200,14 @@ namespace D3D11ImageView
         }
 
         m_lastResult = S_OK;
-        if (!SetWindowPos(m_window, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-                          bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE))
+        if (!SetWindowPos(
+                m_window,
+                nullptr,
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_NOZORDER | SWP_NOACTIVATE))
         {
             return HRESULT_FROM_WIN32(GetLastError());
         }
@@ -207,8 +223,7 @@ namespace D3D11ImageView
     // --- 윈도우 수명 · 메시지 진입점 --- //
     void ImageView_Impl::CleanupWindow() noexcept
     {
-        if (m_viewState == ViewState::Closed || m_viewState == ViewState::Empty ||
-            m_viewState == ViewState::Closing)
+        if (m_viewState == ViewState::Closed || m_viewState == ViewState::Empty || m_viewState == ViewState::Closing)
         {
             return;
         }
@@ -271,5 +286,4 @@ namespace D3D11ImageView
 
         return width >= minimum && height >= minimum && width <= INT_MAX && height <= INT_MAX;
     }
-
 }

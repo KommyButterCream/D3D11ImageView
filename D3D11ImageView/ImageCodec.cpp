@@ -1,12 +1,13 @@
 ﻿#include "ImageCodec.h"
 
-#include <algorithm> // for std::min
-#include <cwchar> // for std::wcsrchr
+#include <algorithm>  // for std::min
+#include <climits>    // for INT_MAX, UINT_MAX
+#include <cstddef>    // for std::size_t
+#include <cstdint>    // for std::uint64_t
+#include <cwchar>     // for std::wcsrchr
 #include <filesystem> // for std::filesystem::path
-#include <climits> // for INT_MAX, UINT_MAX
-#include <cstdint> // for std::uint64_t
-#include <cstddef> // for std::size_t
-#include <vector> // for std::vector
+#include <stop_token> // for std::stop_token
+#include <vector>     // for std::vector
 
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -24,8 +25,8 @@ namespace D3D11ImageView
     ImageCodec::ImageCodec(std::stop_token stop) : m_stop(stop)
     {
         CheckCodec(CoCreateInstance(
-            CLSID_WICImagingFactory, 
-            nullptr, 
+            CLSID_WICImagingFactory,
+            nullptr,
             CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(m_factory.GetAddressOf())));
     }
@@ -52,9 +53,7 @@ namespace D3D11ImageView
         const bool gray = format == GUID_WICPixelFormat8bppGray;
         const UINT bytes = gray ? 1 : 4;
 
-        if (!width || !height ||
-            width > INT_MAX || height > INT_MAX ||
-            width > UINT_MAX / bytes)
+        if (!width || !height || width > INT_MAX || height > INT_MAX || width > UINT_MAX / bytes)
         {
             throw WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
         }
@@ -62,8 +61,7 @@ namespace D3D11ImageView
         // 먼저 나눠서 검사하면 전체 크기를 곱할 때의 오버플로도 피할 수 있다.
         const UINT stride = width * bytes;
 
-        if (height > limit / stride || 
-            height > output.m_pixels.max_size() / stride)
+        if (height > limit / stride || height > output.m_pixels.max_size() / stride)
         {
             throw WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
         }
@@ -78,12 +76,12 @@ namespace D3D11ImageView
         CheckCodec(converter->Initialize(
             frame.Get(),
             gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA,
-            WICBitmapDitherTypeNone, 
+            WICBitmapDitherTypeNone,
             nullptr,
             0,
             WICBitmapPaletteTypeCustom));
 
-        output.m_size = { width, height };
+        output.m_size = {width, height};
         output.m_stride = stride;
         output.m_format = gray ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
         if (m_stop.stop_requested())
@@ -101,12 +99,12 @@ namespace D3D11ImageView
                 throw E_ABORT;
             }
 
-            const UINT rows = (std::min)({ height - y, 128u, UINT_MAX / output.m_stride });
-            WICRect area{ 0, static_cast<INT>(y), static_cast<INT>(width), static_cast<INT>(rows) };
+            const UINT rows = (std::min)({height - y, 128u, UINT_MAX / output.m_stride});
+            WICRect area{0, static_cast<INT>(y), static_cast<INT>(width), static_cast<INT>(rows)};
 
             CheckCodec(converter->CopyPixels(
-                &area, 
-                output.m_stride, 
+                &area,
+                output.m_stride,
                 rows * output.m_stride,
                 output.m_pixels.data() + static_cast<std::size_t>(y) * output.m_stride));
 
@@ -206,7 +204,8 @@ namespace D3D11ImageView
 
         const bool gray = image.m_format == DXGI_FORMAT_R8_UNORM;
         const bool bgr = container == GUID_ContainerFormatBmp || (jpeg && !gray);
-        const GUID requested = bgr ? GUID_WICPixelFormat24bppBGR : (gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA);
+        const GUID requested =
+            bgr ? GUID_WICPixelFormat24bppBGR : (gray ? GUID_WICPixelFormat8bppGray : GUID_WICPixelFormat32bppBGRA);
         GUID actual = requested;
         CheckCodec(frame->SetPixelFormat(&actual));
 
@@ -231,9 +230,9 @@ namespace D3D11ImageView
             {
                 for (UINT x = 0; x < width; ++x)
                 {
-                    row[3*x] = gray ? source[x] : source[4*x];
-                    row[3*x+1] = gray ? source[x] : source[4*x+1];
-                    row[3*x+2] = gray ? source[x] : source[4*x+2];
+                    row[3 * x] = gray ? source[x] : source[4 * x];
+                    row[3 * x + 1] = gray ? source[x] : source[4 * x + 1];
+                    row[3 * x + 2] = gray ? source[x] : source[4 * x + 2];
                 }
 
                 source = row.data();

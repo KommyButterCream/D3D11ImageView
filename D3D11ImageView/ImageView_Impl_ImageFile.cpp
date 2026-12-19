@@ -1,14 +1,16 @@
 ﻿#include "ImageView_Impl.h"
+
 #include "ImageCodec.h"
 
 #include <shobjidl.h>
-#include <cstdint> // for std::uint64_t
+
+#include <cstdint>    // for std::uint64_t
 #include <filesystem> // for std::filesystem::absolute
-#include <memory> // for std::unique_ptr
-#include <new> // for std::bad_alloc
+#include <memory>     // for std::unique_ptr
+#include <new>        // for std::bad_alloc
 #include <stop_token> // for std::stop_token
-#include <thread> // for std::jthread
-#include <utility> // for std::move
+#include <thread>     // for std::jthread
+#include <utility>    // for std::move
 
 namespace D3D11ImageView
 {
@@ -16,16 +18,95 @@ namespace D3D11ImageView
     {
         struct Apartment
         {
-            HRESULT result;
+            HRESULT m_result;
 
             ~Apartment()
             {
-                if (SUCCEEDED(result))
+                if (SUCCEEDED(m_result))
                 {
                     CoUninitialize();
                 }
             }
         };
+    }
+
+    static HRESULT SelectImagePath(HWND owner, ImageFileOperation operation, PWSTR& name) noexcept
+    {
+        Apartment com{CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)};
+
+        if (FAILED(com.m_result))
+        {
+            return com.m_result;
+        }
+
+        const bool save = operation == ImageFileOperation::Save;
+        Microsoft::WRL::ComPtr<IFileDialog> dialog;
+        HRESULT result = CoCreateInstance(
+            save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog,
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(dialog.GetAddressOf()));
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        const COMDLG_FILTERSPEC filters[] = {{L"PNG", L"*.png"},
+            {L"JPEG", L"*.jpg;*.jpeg"},
+            {L"BMP", L"*.bmp"},
+            {L"TIFF", L"*.tif;*.tiff"}};
+
+        const COMDLG_FILTERSPEC images{L"이미지", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif"};
+        result = save ? dialog->SetFileTypes(4, filters) : dialog->SetFileTypes(1, &images);
+
+        if (SUCCEEDED(result) && save)
+        {
+            result = dialog->SetDefaultExtension(L"png");
+        }
+
+        FILEOPENDIALOGOPTIONS flags{};
+
+        if (SUCCEEDED(result))
+        {
+            result = dialog->GetOptions(&flags);
+        }
+
+        if (SUCCEEDED(result))
+        {
+            result = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+        }
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (!IsWindow(owner))
+        {
+            return E_ABORT;
+        }
+
+        result = dialog->Show(owner);
+
+        if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        {
+            return S_FALSE;
+        }
+
+        Microsoft::WRL::ComPtr<IShellItem> item;
+
+        if (SUCCEEDED(result))
+        {
+            result = dialog->GetResult(item.GetAddressOf());
+        }
+
+        if (SUCCEEDED(result))
+        {
+            result = item->GetDisplayName(SIGDN_FILESYSPATH, &name);
+        }
+
+        return result;
     }
 
     HRESULT ImageView_Impl::OpenImage(const wchar_t* path)
@@ -36,6 +117,16 @@ namespace D3D11ImageView
     HRESULT ImageView_Impl::SaveImage(const wchar_t* path)
     {
         return StartFile(ImageFileOperation::Save, path);
+    }
+
+    HRESULT ImageView_Impl::ShowOpenImageDialog()
+    {
+        return ShowFileDialog(ImageFileOperation::Open);
+    }
+
+    HRESULT ImageView_Impl::ShowSaveImageDialog()
+    {
+        return ShowFileDialog(ImageFileOperation::Save);
     }
 
     bool ImageView_Impl::IsFileOperationRunning() const noexcept
@@ -137,16 +228,20 @@ namespace D3D11ImageView
         try
         {
             m_file.m_thread = std::jthread(
-                [&job = m_file, window = m_window, serial = m_fileUI.m_serial, limit = m_settings.m_decodeLimit,
-                    file = std::filesystem::absolute(path), original = std::move(original)](std::stop_token stop)
+                [&job = m_file,
+                    window = m_window,
+                    serial = m_fileUI.m_serial,
+                    limit = m_settings.m_decodeLimit,
+                    file = std::filesystem::absolute(path),
+                    original = std::move(original)](std::stop_token stop)
                 {
                     try
                     {
-                        Apartment com{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
+                        Apartment com{CoInitializeEx(nullptr, COINIT_MULTITHREADED)};
 
-                        if (FAILED(com.result))
+                        if (FAILED(com.m_result))
                         {
-                            throw com.result;
+                            throw com.m_result;
                         }
 
                         if (stop.stop_requested())
@@ -198,13 +293,38 @@ namespace D3D11ImageView
         }
     }
 
+    HRESULT ImageView_Impl::ShowFileDialog(ImageFileOperation operation)
+    {
+        const HRESULT result = CheckReady();
+
+        if (FAILED(result) || IsFileOperationRunning())
+        {
+            return FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        PWSTR name = nullptr;
+        m_fileUI.m_dialogOpen = true;
+        const HRESULT selected = SelectImagePath(GetAncestor(m_window, GA_ROOT), operation, name);
+        m_fileUI.m_dialogOpen = false;
+        std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(name, CoTaskMemFree);
+
+        if (m_viewState != ViewState::Running)
+        {
+            return E_ABORT;
+        }
+
+        if (selected != S_OK)
+        {
+            return selected;
+        }
+
+        return StartFile(operation, path.get());
+    }
+
     LRESULT ImageView_Impl::FinishFile(UINT_PTR serial)
     {
         // 이전 작업의 지연 메시지와 동기 대기 중 재진입을 거른다.
-        if (serial != m_fileUI.m_serial ||
-            m_lifecycleBusy || 
-            !m_file.m_thread.joinable() ||
-            !m_file.m_completed.load())
+        if (serial != m_fileUI.m_serial || m_lifecycleBusy || !m_file.m_thread.joinable() || !m_file.m_completed.load())
         {
             return 0;
         }
@@ -268,122 +388,5 @@ namespace D3D11ImageView
         m_fileUI.m_lastResult = S_FALSE;
         m_fileUI.m_callback = nullptr;
         m_fileUI.m_userData = nullptr;
-    }
-
-    HRESULT ImageView_Impl::ShowOpenImageDialog()
-    {
-        return ShowFileDialog(ImageFileOperation::Open);
-    }
-
-    HRESULT ImageView_Impl::ShowSaveImageDialog()
-    {
-        return ShowFileDialog(ImageFileOperation::Save);
-    }
-
-    static HRESULT SelectImagePath(HWND owner, ImageFileOperation operation, PWSTR& name) noexcept
-    {
-        Apartment com{ CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED) };
-
-        if (FAILED(com.result))
-        {
-            return com.result;
-        }
-
-        const bool save = operation == ImageFileOperation::Save;
-        Microsoft::WRL::ComPtr<IFileDialog> dialog;
-        HRESULT result = CoCreateInstance(
-            save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog,
-            nullptr, 
-            CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(dialog.GetAddressOf()));
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        const COMDLG_FILTERSPEC filters[] = {
-            { L"PNG", L"*.png" }, { L"JPEG", L"*.jpg;*.jpeg" },
-            { L"BMP", L"*.bmp" }, { L"TIFF", L"*.tif;*.tiff" }
-        };
-
-        const COMDLG_FILTERSPEC images{ L"이미지", L"*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif" };
-        result = save ? dialog->SetFileTypes(4, filters) : dialog->SetFileTypes(1, &images);
-
-        if (SUCCEEDED(result) && save)
-        {
-            result = dialog->SetDefaultExtension(L"png");
-        }
-
-        FILEOPENDIALOGOPTIONS flags{};
-
-        if (SUCCEEDED(result))
-        {
-            result = dialog->GetOptions(&flags);
-        }
-
-        if (SUCCEEDED(result))
-        {
-            result = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
-        }
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        if (!IsWindow(owner))
-        {
-            return E_ABORT;
-        }
-
-        result = dialog->Show(owner);
-
-        if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-        {
-            return S_FALSE;
-        }
-
-        Microsoft::WRL::ComPtr<IShellItem> item;
-
-        if (SUCCEEDED(result))
-        {
-            result = dialog->GetResult(item.GetAddressOf());
-        }
-
-        if (SUCCEEDED(result))
-        {
-            result = item->GetDisplayName(SIGDN_FILESYSPATH, &name);
-        }
-
-        return result;
-    }
-
-    HRESULT ImageView_Impl::ShowFileDialog(ImageFileOperation operation)
-    {
-        const HRESULT result = CheckReady();
-
-        if (FAILED(result) || IsFileOperationRunning())
-        {
-            return FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_BUSY);
-        }
-
-        PWSTR name = nullptr;
-        m_fileUI.m_dialogOpen = true;
-        const HRESULT selected = SelectImagePath(GetAncestor(m_window, GA_ROOT), operation, name);
-        m_fileUI.m_dialogOpen = false;
-        std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(name, CoTaskMemFree);
-
-        if (m_viewState != ViewState::Running)
-        {
-            return E_ABORT;
-        }
-
-        if (selected != S_OK)
-        {
-            return selected;
-        }
-
-        return StartFile(operation, path.get());
     }
 }

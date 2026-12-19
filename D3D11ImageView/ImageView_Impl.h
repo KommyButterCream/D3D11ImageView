@@ -1,33 +1,33 @@
 ﻿#pragma once
-#include "ROI.h"
 
 // --- 프로젝트 헤더 --- //
-#include "ImageView.h"
 #include "Camera.h"
-#include "Layer.h"
 #include "Engine.h"
+#include "ImageView.h"
+#include "Layer.h"
 #include "PanVelocity.h"
+#include "ROI.h"
+#include "TexturePoolTypes.h"
 #include "UI/ContextMenu.h"
 #include "UniqueHandle.h"
-#include "TexturePoolTypes.h"
 
 // --- Windows · Direct3D --- //
-#include <d3d11.h>    // for ID3D11Texture2D
+#include <d3d11.h>      // for ID3D11Texture2D
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 // --- 표준 라이브러리 --- //
-#include <array> // for std::array
-#include <cstddef> // for std::size_t
-#include <atomic>  // for std::atomic
-#include <cstdint> // for std::uint8_t, std::uint64_t
-#include <memory>  // for std::unique_ptr, std::shared_ptr
-#include <optional> // for std::optional
-#include <span>    // for std::span
+#include <array>      // for std::array
+#include <atomic>     // for std::atomic
+#include <cstddef>    // for std::size_t
+#include <cstdint>    // for std::uint8_t, std::uint64_t
+#include <memory>     // for std::unique_ptr, std::shared_ptr
+#include <mutex>      // for std::mutex
+#include <optional>   // for std::optional
+#include <span>       // for std::span
 #include <stop_token> // for std::stop_token
 #include <thread>     // for std::jthread
-#include <mutex>  // for std::mutex
-#include <variant> // for std::variant, std::monostate, std::get
-#include <vector> // for std::vector
+#include <variant>    // for std::variant, std::monostate, std::get
+#include <vector>     // for std::vector
 
 namespace D3D11ImageView
 {
@@ -60,8 +60,16 @@ namespace D3D11ImageView
         HRESULT SetImageTexture(ID3D11Texture2D* texture);
         HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
         HRESULT SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
-        HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
-        HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
+        HRESULT SetImageBGRA8(
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels);
+        HRESULT SetImageGray8(
+            UINT width,
+            UINT height,
+            UINT stride,
+            std::span<const std::uint8_t> pixels);
         HRESULT ClearImage() noexcept;
 
         // --- 공유 텍스처 풀 --- //
@@ -342,25 +350,65 @@ namespace D3D11ImageView
                 }
             }
 
-            [[nodiscard]] Type GetType() const noexcept { return m_type; }
+            [[nodiscard]] Type GetType() const noexcept
+            {
+                return m_type;
+            }
 
-            ControlData& Control() { return std::get<ControlData>(m_data); }
-            MotionData& Motion() { return std::get<MotionData>(m_data); }
-            ImageData& Image() { return std::get<ImageData>(m_data); }
-            TextureData& Texture() { return std::get<TextureData>(m_data); }
-            PoolData& Pool() { return std::get<PoolData>(m_data); }
-            FrameData& Frame() { return std::get<FrameData>(m_data); }
-            std::unique_ptr<Layer>& OwnedLayer() { return std::get<std::unique_ptr<Layer>>(m_data); }
-            ROIData& ROI() { return std::get<ROIData>(m_data); }
-            OverlayData& Overlay() { return std::get<OverlayData>(m_data); }
+            ControlData& Control()
+            {
+                return std::get<ControlData>(m_data);
+            }
+            MotionData& Motion()
+            {
+                return std::get<MotionData>(m_data);
+            }
+            ImageData& Image()
+            {
+                return std::get<ImageData>(m_data);
+            }
+            TextureData& Texture()
+            {
+                return std::get<TextureData>(m_data);
+            }
+            PoolData& Pool()
+            {
+                return std::get<PoolData>(m_data);
+            }
+            FrameData& Frame()
+            {
+                return std::get<FrameData>(m_data);
+            }
+            std::unique_ptr<Layer>& OwnedLayer()
+            {
+                return std::get<std::unique_ptr<Layer>>(m_data);
+            }
+            ROIData& ROI()
+            {
+                return std::get<ROIData>(m_data);
+            }
+            OverlayData& Overlay()
+            {
+                return std::get<OverlayData>(m_data);
+            }
 
             // 동기 완료 정보는 명령의 입력 데이터와 별개로 유지한다.
             std::shared_ptr<RenderCommandCompletion> m_completion;
 
         private:
             Type m_type;
-            std::variant<std::monostate, ControlData, MotionData, ImageData, TextureData,
-                PoolData, FrameData, std::unique_ptr<Layer>, ROIData, OverlayData> m_data;
+            std::variant<
+                std::monostate,
+                ControlData,
+                MotionData,
+                ImageData,
+                TextureData,
+                PoolData,
+                FrameData,
+                std::unique_ptr<Layer>,
+                ROIData,
+                OverlayData>
+                m_data;
         };
 
     private:
@@ -409,8 +457,13 @@ namespace D3D11ImageView
         void RecordMergeIndexLocked(MergeKey key) noexcept;
         static bool IsSupersededFrame(const SharedFrameId& frame, RenderCommand* next) noexcept;
         HRESULT EnqueueRenderCommandLocked(RenderCommand& command) noexcept;
-        HRESULT SubmitSynchronousCommand(RenderCommand& command, std::shared_ptr<RenderCommandCompletion>& completion) noexcept;
-        HRESULT PostRenderCommandAndWait(RenderCommand command, ROIId* selectedROIId = nullptr, SharedImage* original = nullptr) noexcept;
+        HRESULT SubmitSynchronousCommand(
+            RenderCommand& command,
+            std::shared_ptr<RenderCommandCompletion>& completion) noexcept;
+        HRESULT PostRenderCommandAndWait(
+            RenderCommand command,
+            ROIId* selectedROIId = nullptr,
+            SharedImage* original = nullptr) noexcept;
         HRESULT PostPoolCommandAndWait(RenderCommand command) noexcept;
         HRESULT PostROICommand(RenderCommand::Type type, const ROIInput& input) noexcept;
         void CompleteRenderCommand(RenderCommand& command, HRESULT result) noexcept;
@@ -422,9 +475,7 @@ namespace D3D11ImageView
             UINT stride,
             std::span<const std::uint8_t> pixels) noexcept;
 
-        HRESULT ProcessRenderCommands(
-            std::stop_token stopToken,
-            std::vector<RenderCommand>& commands) noexcept;
+        HRESULT ProcessRenderCommands(std::stop_token stopToken, std::vector<RenderCommand>& commands) noexcept;
 
         // --- 스레드 --- //
         HRESULT StartRenderThread(HWND window);
@@ -472,7 +523,11 @@ namespace D3D11ImageView
         HRESULT ReleaseClass() noexcept;
         static bool ValidBounds(const RECT& bounds, bool allowEmpty) noexcept;
         LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
-        static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) noexcept;
+        static LRESULT CALLBACK WindowProc(
+            HWND window,
+            UINT message,
+            WPARAM wParam,
+            LPARAM lParam) noexcept;
 
         // --- 윈도우 메시지별 처리 --- //
         // 메시지별 처리는 WMHandler.cpp에 모은다.
@@ -513,7 +568,14 @@ namespace D3D11ImageView
         DWORD m_threadId = GetCurrentThreadId();
         HRESULT m_lastResult = S_OK;
         // UI 스레드 전용. 창 파괴 메시지가 중첩되어도 종료 요청은 한 번만 한다.
-        enum class ViewState { Empty, Creating, Running, Closing, Closed };
+        enum class ViewState
+        {
+            Empty,
+            Creating,
+            Running,
+            Closing,
+            Closed
+        };
         ViewState m_viewState = ViewState::Empty;
         bool m_lifecycleBusy = false; // 창 생성·파괴 및 동기 대기 중 API 재진입 차단
 
@@ -543,7 +605,12 @@ namespace D3D11ImageView
         // --- 창 단위 입력 상태 (UI 스레드) --- //
         struct PanInput
         {
-            enum class State { Idle, Pressed, Dragging };
+            enum class State
+            {
+                Idle,
+                Pressed,
+                Dragging
+            };
 
             State m_state = State::Idle;
             POINT m_lastPosition{};
@@ -570,9 +637,9 @@ namespace D3D11ImageView
 
         struct PointerOverlay
         {
-            Point2D m_inspectorPoint{ -1, -1 };
-            Point2D m_crosshairPoint{ -1, -1 };
-            D2D1_COLOR_F m_crosshairColor{ 0.0f, 1.0f, 1.0f, 0.85f };
+            Point2D m_inspectorPoint{-1, -1};
+            Point2D m_crosshairPoint{-1, -1};
+            D2D1_COLOR_F m_crosshairColor{0.0f, 1.0f, 1.0f, 0.85f};
             bool m_crosshairEnabled = false;
         };
 
@@ -651,12 +718,12 @@ namespace D3D11ImageView
         RenderErrorCallback m_renderErrorCallback = nullptr;
         void* m_renderErrorUserData = nullptr;
 
-        std::atomic<bool> m_renderActive{ false };
-        std::atomic<HRESULT> m_asyncResult{ S_OK };
-        std::atomic<HRESULT> m_lastCommandError{ S_OK };
+        std::atomic<bool> m_renderActive{false};
+        std::atomic<HRESULT> m_asyncResult{S_OK};
+        std::atomic<HRESULT> m_lastCommandError{S_OK};
         // 대기 상태는 렌더 스레드 전용이며 누적 횟수만 외부에서 조회한다.
         bool m_hasPendingVideoFrame = false;
-        std::atomic<std::uint64_t> m_presentedFrameCount{ 0 };
+        std::atomic<std::uint64_t> m_presentedFrameCount{0};
         HANDLE m_renderWakeEvent = nullptr; // 새 작업과 종료 요청을 알린다.
         // 참조하는 멤버보다 뒤에 선언한다. 정상 종료는 StopRenderThread에서 명시적으로 기다린다.
         std::jthread m_renderThread;

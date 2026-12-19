@@ -1,18 +1,21 @@
 ﻿#pragma once
-#include "ImageData.h"
 
+// --- 프로젝트 헤더 --- //
+#include "ImageData.h"
 #include "Layer.h"
 #include "TexturePoolTypes.h"
 #include "TileCache.h"
 
-#include <dxgi.h> // for IDXGIKeyedMutex
+// --- Windows · Direct3D --- //
+#include <dxgi.h>       // for IDXGIKeyedMutex
 #include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
-#include <vector> // for std::vector
+// --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint32_t, std::uint64_t
-#include <span>    // for std::span
 #include <optional> // for std::optional
+#include <span> // for std::span
+#include <vector> // for std::vector
 
 namespace D3D11ImageView
 {
@@ -87,8 +90,8 @@ namespace D3D11ImageView
 
         bool TryReadPixel(Point2D point, PixelSample& pixel) const noexcept
         {
-            if (!IsVisible() || !(point.m_x >= 0 && point.m_x < m_tileCache.GetImageWidth() &&
-                point.m_y >= 0 && point.m_y < m_tileCache.GetImageHeight()))
+            if (!IsVisible() || !(point.m_x >= 0 && point.m_x < m_tileCache.GetImageWidth() && point.m_y >= 0 &&
+                                    point.m_y < m_tileCache.GetImageHeight()))
             {
                 return false;
             }
@@ -99,7 +102,7 @@ namespace D3D11ImageView
         [[nodiscard]] ImageSize GetImageSize() const noexcept
         {
             return m_tileCache.HasImage() ? m_tileCache.GetImageSize()
-                : ImageSize{ m_imageTexture.m_desc.Width, m_imageTexture.m_desc.Height };
+                                          : ImageSize{m_imageTexture.m_desc.Width, m_imageTexture.m_desc.Height};
         }
 
     private:
@@ -166,9 +169,9 @@ namespace D3D11ImageView
         // --- 타일 표시 상태 --- //
         struct LodState
         {
-            std::optional<std::uint32_t> m_selected;  // 배율로 결정한 목표
+            std::optional<std::uint32_t> m_selected; // 배율로 결정한 목표
             std::optional<std::uint32_t> m_displayed; // 실제로 그릴 단계
-            std::optional<std::uint32_t> m_fallback;  // 빠른 줌아웃을 위한 저해상도 단계
+            std::optional<std::uint32_t> m_fallback; // 빠른 줌아웃을 위한 저해상도 단계
             bool m_hasPendingUploads = false;
         };
 
@@ -183,8 +186,8 @@ namespace D3D11ImageView
 
             [[nodiscard]] bool Matches(const D3D11_TEXTURE2D_DESC& desc) const noexcept
             {
-                return m_texture && m_desc.Width == desc.Width &&
-                    m_desc.Height == desc.Height && m_desc.Format == desc.Format;
+                return m_texture && m_desc.Width == desc.Width && m_desc.Height == desc.Height &&
+                       m_desc.Format == desc.Format;
             }
         };
 

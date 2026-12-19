@@ -22,7 +22,12 @@ namespace D3D11ImageView
         bool UpdateZoom(Camera& camera, double deltaSeconds) noexcept;
         bool UpdatePanInertia(Camera& camera, double deltaSeconds) noexcept;
 
-        enum class State { Idle, Zoom, PanInertia };
+        enum class State
+        {
+            Idle,
+            Zoom,
+            PanInertia
+        };
 
         struct ZoomAnimation
         {

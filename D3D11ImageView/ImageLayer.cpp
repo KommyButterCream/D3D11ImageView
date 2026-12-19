@@ -3,10 +3,11 @@
 #include "ImageShaderSource.h"
 
 #include <d3dcompiler.h> // for D3DCompile, ID3DBlob, D3DCOMPILE_* 플래그
-#include <cstdio>  // for std::fprintf, std::fwrite, stderr
-#include <utility> // for std::move
-#include <cstddef> // for offsetof
+
+#include <cstddef>  // for offsetof
+#include <cstdio>   // for std::fprintf, std::fwrite, stderr
 #include <iterator> // for std::size
+#include <utility>  // for std::move
 
 #pragma comment(lib, "D3DCompiler.lib")
 
@@ -47,16 +48,9 @@ namespace D3D11ImageView
             // 컴파일에 성공했더라도 경고 메시지가 있을 수 있다.
             if (diagnostics)
             {
-                std::fprintf(
-                    stderr,
-                    "Shader diagnostics [%s]:\n",
-                    entryPoint);
+                std::fprintf(stderr, "Shader diagnostics [%s]:\n", entryPoint);
 
-                std::fwrite(
-                    diagnostics->GetBufferPointer(),
-                    1,
-                    diagnostics->GetBufferSize(),
-                    stderr);
+                std::fwrite(diagnostics->GetBufferPointer(), 1, diagnostics->GetBufferSize(), stderr);
 
                 std::fprintf(stderr, "\n");
             }
@@ -139,6 +133,36 @@ namespace D3D11ImageView
         m_device.Reset();
     }
 
+    HRESULT ImageLayer::SetOwnedImage(ImageData image)
+    {
+        const HRESULT result = m_tileCache.SetImage(std::move(image));
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // 원본 보관에 성공한 뒤에만 이전 표시 상태를 교체한다.
+        m_lod = {};
+        m_imageTexture = {};
+        m_copyTexture = {};
+
+        return S_OK;
+    }
+
+    void ImageLayer::ClearImage() noexcept
+    {
+        m_tileCache.ClearImage();
+        m_lod = {};
+        m_imageTexture = {};
+        m_copyTexture = {};
+    }
+
+    SharedImage ImageLayer::OriginalImage() const noexcept
+    {
+        return m_tileCache.OriginalImage();
+    }
+
     HRESULT ImageLayer::CreateShadersAndLayout(ID3D11Device& device, RenderResources& resources)
     {
         Microsoft::WRL::ComPtr<ID3DBlob> vertexShaderBytecode;
@@ -183,27 +207,20 @@ namespace D3D11ImageView
         }
 
         // 입력 레이아웃은 정점 셰이더의 입력 시그니처와 일치해야 한다.
-        const D3D11_INPUT_ELEMENT_DESC inputElements[]
-        {
-            {
-                "POSITION",
-                0,
-                DXGI_FORMAT_R32G32_FLOAT,
-                0,
-                static_cast<UINT>(offsetof(Vertex, m_x)),
-                D3D11_INPUT_PER_VERTEX_DATA,
-                0
-            },
-            {
-                "TEXCOORD",
+        const D3D11_INPUT_ELEMENT_DESC inputElements[]{{"POSITION",
+                                                           0,
+                                                           DXGI_FORMAT_R32G32_FLOAT,
+                                                           0,
+                                                           static_cast<UINT>(offsetof(Vertex, m_x)),
+                                                           D3D11_INPUT_PER_VERTEX_DATA,
+                                                           0},
+            {"TEXCOORD",
                 0,
                 DXGI_FORMAT_R32G32_FLOAT,
                 0,
                 static_cast<UINT>(offsetof(Vertex, m_u)),
                 D3D11_INPUT_PER_VERTEX_DATA,
-                0
-            }
-        };
+                0}};
 
         return device.CreateInputLayout(
             inputElements,
@@ -216,18 +233,15 @@ namespace D3D11ImageView
     HRESULT ImageLayer::CreateBuffersAndSampler(ID3D11Device& device, RenderResources& resources)
     {
         // 위치는 이미지 사각형 안에서의 비율, Y 아래쪽 양수
-        constexpr Vertex vertices[]
-        {
-            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
-            { 0.0f, 0.0f, 0.0f, 0.0f },
-            { 1.0f, 0.0f, 1.0f, 0.0f },
-            { 0.0f, 1.0f, 0.0f, 1.0f },
+        constexpr Vertex vertices[]{            // 왼쪽 위 → 오른쪽 위 → 왼쪽 아래
+            {0.0f, 0.0f, 0.0f, 0.0f},
+            {1.0f, 0.0f, 1.0f, 0.0f},
+            {0.0f, 1.0f, 0.0f, 1.0f},
 
             // 왼쪽 아래 → 오른쪽 위 → 오른쪽 아래
-            { 0.0f, 1.0f, 0.0f, 1.0f },
-            { 1.0f, 0.0f, 1.0f, 0.0f },
-            { 1.0f, 1.0f, 1.0f, 1.0f }
-        };
+            {0.0f, 1.0f, 0.0f, 1.0f},
+            {1.0f, 0.0f, 1.0f, 0.0f},
+            {1.0f, 1.0f, 1.0f, 1.0f}};
 
         D3D11_BUFFER_DESC bufferDescription{};
         bufferDescription.ByteWidth = static_cast<UINT>(sizeof(vertices));
@@ -237,10 +251,7 @@ namespace D3D11ImageView
         D3D11_SUBRESOURCE_DATA initialData{};
         initialData.pSysMem = vertices;
 
-        HRESULT result = device.CreateBuffer(
-            &bufferDescription,
-            &initialData,
-            resources.m_vertexBuffer.GetAddressOf());
+        HRESULT result = device.CreateBuffer(&bufferDescription, &initialData, resources.m_vertexBuffer.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -272,35 +283,5 @@ namespace D3D11ImageView
         transformDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 
         return device.CreateBuffer(&transformDescription, nullptr, resources.m_transformBuffer.GetAddressOf());
-    }
-
-    HRESULT ImageLayer::SetOwnedImage(ImageData image)
-    {
-        const HRESULT result = m_tileCache.SetImage(std::move(image));
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // 원본 보관에 성공한 뒤에만 이전 표시 상태를 교체한다.
-        m_lod = {};
-        m_imageTexture = {};
-        m_copyTexture = {};
-
-        return S_OK;
-    }
-
-    void ImageLayer::ClearImage() noexcept
-    {
-        m_tileCache.ClearImage();
-        m_lod = {};
-        m_imageTexture = {};
-        m_copyTexture = {};
-    }
-
-    SharedImage ImageLayer::OriginalImage() const noexcept
-    {
-        return m_tileCache.OriginalImage();
     }
 }

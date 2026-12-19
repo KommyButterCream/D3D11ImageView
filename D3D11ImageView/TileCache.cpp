@@ -1,50 +1,29 @@
 ﻿#include "TileCache.h"
 
-#include <algorithm> // for std::min, std::max, std::clamp, std::sort
-#include <cstddef>   // for std::size_t
-#include <cstdint>   // for std::uint8_t, std::uint32_t, std::uint64_t
-#include <utility>   // for std::move
-#include <vector>    // for std::vector
-#include <cmath>     // for std::isfinite, std::floor, std::ceil
-#include <optional> // for std::optional
-#include <new>       // for std::bad_alloc
-#include <span>      // for std::span
-#include <memory> // for std::make_shared
-#include <stop_token> // for std::stop_token
+#include <algorithm>        // for std::min, std::max, std::clamp, std::sort
+#include <cmath>            // for std::isfinite, std::floor, std::ceil
+#include <cstddef>          // for std::size_t
+#include <cstdint>          // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <initializer_list> // for std::initializer_list
+#include <memory>           // for std::make_shared
+#include <new>              // for std::bad_alloc
+#include <optional>         // for std::optional
+#include <span>             // for std::span
+#include <stop_token>       // for std::stop_token
+#include <utility>          // for std::move
+#include <vector>           // for std::vector
 
 namespace D3D11ImageView
 {
-    bool TileCache::TryReadPixel(UINT x, UINT y, PixelSample& pixel) const noexcept
-    {
-        pixel = {};
-
-        if (!HasImage() || x >= GetImageWidth() || y >= GetImageHeight())
-        {
-            return false;
-        }
-
-        // 표시 중인 LOD와 무관하게 행 패딩을 포함한 원본 주소를 사용한다.
-        const auto& image = *m_originalImage;
-        const auto* row = image.m_pixels.data() + static_cast<std::size_t>(y) * image.m_stride;
-
-        if (image.m_format == DXGI_FORMAT_R8_UNORM)
-        {
-            pixel = { x, y, true, row[x], row[x], row[x], 255 };
-        }
-        else
-        {
-            const auto* bgra = row + static_cast<std::size_t>(x) * 4;
-            pixel = { x, y, false, bgra[2], bgra[1], bgra[0], bgra[3] };
-        }
-
-        return true;
-    }
-
+    // --- 원본 이미지 --- //
     HRESULT TileCache::SetImage(ImageData image) noexcept
     {
-        if (!RequiredImageBytes(image.m_size.m_width, image.m_size.m_height,
-            image.m_stride, image.m_format, image.m_pixels.size()))
+        if (!RequiredImageBytes(
+                image.m_size.m_width,
+                image.m_size.m_height,
+                image.m_stride,
+                image.m_format,
+                image.m_pixels.size()))
         {
             return E_INVALIDARG;
         }
@@ -79,75 +58,33 @@ namespace D3D11ImageView
         m_cpuLodBudgetBytes = m_fixedCpuLodBudget.value_or(MinAutoBudget);
     }
 
-    void TileCache::BeginImageChange() noexcept
+    bool TileCache::TryReadPixel(UINT x, UINT y, PixelSample& pixel) const noexcept
     {
-        ++m_imageGeneration;
+        pixel = {};
 
-        // 0은 아직 발급하지 않은 번호로 남겨 둔다.
-        if (m_imageGeneration == 0)
-        {
-            ++m_imageGeneration;
-        }
-
-        CancelLodWork();
-
-        ReleaseCpuImage(0, std::move(m_originalImage));
-        for (std::uint32_t i = 0; i < m_lodImages.size(); ++i)
-        {
-            ReleaseCpuImage(i + 1, std::move(m_lodImages[i].m_image));
-        }
-
-        m_lodImages.clear();
-
-        m_tilesByLod.clear();
-        m_gpuTileBytes = 0;
-        m_currentFrame = 0;
-        m_tileDevice.Reset();
-    }
-
-    bool TileCache::TryCreateLodBuildRequest(std::uint32_t targetLevel, LodBuildRequest& request) const noexcept
-    {
-        request = {};
-
-        if (!HasImage() || m_imageGeneration == 0 || targetLevel >= GetLodCount())
+        if (!HasImage() || x >= GetImageWidth() || y >= GetImageHeight())
         {
             return false;
         }
 
-        // LOD 0 은 이미 보관 중인 원본이다
-        if (targetLevel == 0)
+        // 표시 중인 LOD와 무관하게 행 패딩을 포함한 원본 주소를 사용한다.
+        const auto& image = *m_originalImage;
+        const auto* row = image.m_pixels.data() + static_cast<std::size_t>(y) * image.m_stride;
+
+        if (image.m_format == DXGI_FORMAT_R8_UNORM)
         {
-            return false;
+            pixel = {x, y, true, row[x], row[x], row[x], 255};
         }
-
-        if (targetLevel <= m_lodImages.size() && m_lodImages[targetLevel - 1].m_image)
+        else
         {
-            return false;
+            const auto* bgra = row + static_cast<std::size_t>(x) * 4;
+            pixel = {x, y, false, bgra[2], bgra[1], bgra[0], bgra[3]};
         }
-
-        std::uint32_t sourceLevel = 0;
-        SharedLodImage source = m_originalImage;
-
-        // 목표보다 상세한 단계 중 가장 가까운 준비된 축소본을 찾는다.
-        for (std::uint32_t level = targetLevel - 1; level > 0; --level)
-        {
-            if (level <= m_lodImages.size() && m_lodImages[level - 1].m_image)
-            {
-                sourceLevel = level;
-                source = m_lodImages[level - 1].m_image;
-
-                break;
-            }
-        }
-
-        request.m_imageGeneration = m_imageGeneration;
-        request.m_sourceLevel = sourceLevel;
-        request.m_targetLevel = targetLevel;
-        request.m_source = std::move(source);
 
         return true;
     }
 
+    // --- LOD 크기 · 준비 상태 --- //
     std::uint32_t TileCache::GetLodCount() const noexcept
     {
         if (GetImageWidth() == 0 || GetImageHeight() == 0)
@@ -218,6 +155,7 @@ namespace D3D11ImageView
         return true;
     }
 
+    // --- 타일 영역 · 픽셀 조회 --- //
     bool TileCache::TryGetTileRegion(TileIndex index, TileRegion& region) const noexcept
     {
         // 실패했을 때 이전 계산 결과가 남지 않도록 비운다.
@@ -315,8 +253,7 @@ namespace D3D11ImageView
             return false;
         }
 
-        const auto& source = index.m_level == 0
-            ? m_originalImage : m_lodImages[index.m_level - 1].m_image;
+        const auto& source = index.m_level == 0 ? m_originalImage : m_lodImages[index.m_level - 1].m_image;
 
         if (!source)
         {
@@ -328,8 +265,7 @@ namespace D3D11ImageView
 
         // 곱셈 전에 size_t로 변환하여 32비트 정수 연산을 피한다.
         const std::size_t offset =
-            static_cast<std::size_t>(region.m_y) * sourceStride +
-            static_cast<std::size_t>(region.m_x) * bytesPerPixel;
+            static_cast<std::size_t>(region.m_y) * sourceStride + static_cast<std::size_t>(region.m_x) * bytesPerPixel;
 
         pixels.m_region = region;
         pixels.m_data = source->m_pixels.data() + offset;
@@ -356,8 +292,7 @@ namespace D3D11ImageView
             return false;
         }
 
-        if (!std::isfinite(left) || !std::isfinite(top) ||
-            !std::isfinite(right) || !std::isfinite(bottom))
+        if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) || !std::isfinite(bottom))
         {
             return false;
         }
@@ -395,101 +330,7 @@ namespace D3D11ImageView
         return true;
     }
 
-    std::uint64_t TileCache::GetOriginalImageBytes() const noexcept
-    {
-        return m_originalImage ? m_originalImage->m_pixels.capacity() : 0;
-    }
-
-    std::uint64_t TileCache::GetCpuLodBytes() const noexcept
-    {
-        std::uint64_t bytes = 0;
-        for (const auto& entry : m_lodImages)
-        {
-            if (entry.m_image)
-            {
-                bytes += entry.m_image->m_pixels.capacity();
-            }
-        }
-
-        return bytes;
-    }
-
-    void TileCache::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
-    {
-        m_fixedCpuLodBudget = bytes;
-        m_cpuLodBudgetBytes = CalculateCpuLodBudget();
-    }
-
-    std::uint64_t TileCache::CalculateCpuLodBudget() const noexcept
-    {
-        if (m_fixedCpuLodBudget)
-        {
-            return *m_fixedCpuLodBudget;
-        }
-
-        // 원본과 행 여백을 제외한 축소본만 집계한다. 홀수 크기도 실제 생성 규칙을 따른다.
-        const auto bytesPerPixel = BytesPerPixel(GetImageFormat());
-
-        if (!bytesPerPixel)
-        {
-            return MinAutoBudget;
-        }
-
-        std::uint64_t total = 0;
-        LodSize size{};
-
-        for (std::uint32_t level = 1; TryGetLodSize(level, size); ++level)
-        {
-            const auto pixels = static_cast<std::uint64_t>(size.m_width) * size.m_height;
-
-            if (pixels > (MaxAutoBudget - total) / bytesPerPixel)
-            {
-                return MaxAutoBudget;
-            }
-
-            total += pixels * bytesPerPixel;
-        }
-
-        return (std::max)(MinAutoBudget, total);
-    }
-
-    void TileCache::TrimCpuLods(std::uint32_t displayedLevel, std::uint32_t preparingLevel,
-        std::uint32_t fallbackLevel) noexcept
-    {
-        for (const auto level : {displayedLevel, preparingLevel, fallbackLevel})
-        {
-            if (level > 0 && level <= m_lodImages.size())
-            {
-                m_lodImages[level - 1].m_lastUsedFrame = m_currentFrame;
-            }
-        }
-        auto bytes = GetCpuLodBytes();
-        while (bytes > m_cpuLodBudgetBytes)
-        {
-            std::size_t oldest = m_lodImages.size();
-            for (std::size_t i = 0; i < m_lodImages.size(); ++i)
-            {
-                // 작업 요청이 참조 중인 입력은 보존한다. 원본은 이 목록에 없다.
-                if (!m_lodImages[i].m_image || m_lodImages[i].m_image.use_count() != 1 ||
-                    i + 1 == displayedLevel || i + 1 == preparingLevel || i + 1 == fallbackLevel)
-                {
-                    continue;
-                }
-                if (oldest == m_lodImages.size() || m_lodImages[i].m_lastUsedFrame < m_lodImages[oldest].m_lastUsedFrame)
-                {
-                    oldest = i;
-                }
-            }
-            if (oldest == m_lodImages.size())
-            {
-                break;
-            }
-            bytes -= m_lodImages[oldest].m_image->m_pixels.capacity();
-            ReleaseCpuImage(static_cast<std::uint32_t>(oldest + 1), std::move(m_lodImages[oldest].m_image));
-            m_lodImages[oldest].m_lastUsedFrame = 0;
-        }
-    }
-
+    // --- GPU 타일 보호 · 정리 --- //
     void TileCache::BeginFrame() noexcept
     {
         ++m_currentFrame;
@@ -513,11 +354,58 @@ namespace D3D11ImageView
         }
     }
 
+    void TileCache::TrimGpuCache() noexcept
+    {
+        if (m_currentFrame == 0 || m_gpuTileBytes <= m_gpuTileBudgetBytes)
+        {
+            return;
+        }
+
+        // 한 번 모아서 정렬하므로 타일을 지울 때마다 전체 캐시를 다시 찾지 않는다.
+        std::vector<TileEntry*> candidates;
+
+        try
+        {
+            for (auto& slots : m_tilesByLod)
+            {
+                for (auto& slot : slots)
+                {
+                    if (slot.m_imageView && slot.m_lastUsedFrame != m_currentFrame)
+                    {
+                        candidates.push_back(&slot);
+                    }
+                }
+            }
+        }
+        catch (...)
+        {
+            // 후보 목록 확보 실패 시 캐시를 유지하고 다음 정리 기회에 재시도한다.
+            return;
+        }
+
+        std::sort(
+            candidates.begin(),
+            candidates.end(),
+            [](const TileEntry* left, const TileEntry* right) noexcept
+            {
+                return left->m_lastUsedFrame < right->m_lastUsedFrame;
+            });
+
+        for (auto* slot : candidates)
+        {
+            if (m_gpuTileBytes <= m_gpuTileBudgetBytes)
+            {
+                break;
+            }
+
+            m_gpuTileBytes -= slot->m_byteSize;
+            *slot = {};
+        }
+    }
+
     void TileCache::ProtectGpuTileRange(std::uint32_t level, const TileRange& range, std::uint32_t margin) noexcept
     {
-        if (level >= m_tilesByLod.size() ||
-            m_tilesByLod[level].empty() ||
-            range.m_firstColumn >= range.m_endColumn ||
+        if (level >= m_tilesByLod.size() || m_tilesByLod[level].empty() || range.m_firstColumn >= range.m_endColumn ||
             range.m_firstRow >= range.m_endRow)
         {
             return;
@@ -555,53 +443,73 @@ namespace D3D11ImageView
         }
     }
 
-    void TileCache::TrimGpuCache() noexcept
+    // --- CPU 메모리 예산 · 정리 --- //
+    std::uint64_t TileCache::GetCpuLodBytes() const noexcept
     {
-        if (m_currentFrame == 0 || m_gpuTileBytes <= m_gpuTileBudgetBytes)
+        std::uint64_t bytes = 0;
+        for (const auto& entry : m_lodImages)
         {
-            return;
-        }
-
-        // 한 번 모아서 정렬하므로 타일을 지울 때마다 전체 캐시를 다시 찾지 않는다.
-        std::vector<TileEntry*> candidates;
-
-        try
-        {
-            for (auto& slots : m_tilesByLod)
+            if (entry.m_image)
             {
-                for (auto& slot : slots)
-                {
-                    if (slot.m_imageView && slot.m_lastUsedFrame != m_currentFrame)
-                    {
-                        candidates.push_back(&slot);
-                    }
-                }
+                bytes += entry.m_image->m_pixels.capacity();
             }
         }
-        catch (...)
-        {
-            // 후보 목록 확보 실패 시 캐시를 유지하고 다음 정리 기회에 재시도한다.
-            return;
-        }
 
-        std::sort(candidates.begin(), candidates.end(),
-            [](const TileEntry* left, const TileEntry* right) noexcept
+        return bytes;
+    }
+
+    std::uint64_t TileCache::GetOriginalImageBytes() const noexcept
+    {
+        return m_originalImage ? m_originalImage->m_pixels.capacity() : 0;
+    }
+
+    void TileCache::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
+    {
+        m_fixedCpuLodBudget = bytes;
+        m_cpuLodBudgetBytes = CalculateCpuLodBudget();
+    }
+
+    void TileCache::TrimCpuLods(
+        std::uint32_t displayedLevel,
+        std::uint32_t preparingLevel,
+        std::uint32_t fallbackLevel) noexcept
+    {
+        for (const auto level : {displayedLevel, preparingLevel, fallbackLevel})
+        {
+            if (level > 0 && level <= m_lodImages.size())
             {
-                return left->m_lastUsedFrame < right->m_lastUsedFrame;
-            });
-
-        for (auto* slot : candidates)
+                m_lodImages[level - 1].m_lastUsedFrame = m_currentFrame;
+            }
+        }
+        auto bytes = GetCpuLodBytes();
+        while (bytes > m_cpuLodBudgetBytes)
         {
-            if (m_gpuTileBytes <= m_gpuTileBudgetBytes)
+            std::size_t oldest = m_lodImages.size();
+            for (std::size_t i = 0; i < m_lodImages.size(); ++i)
+            {
+                // 작업 요청이 참조 중인 입력은 보존한다. 원본은 이 목록에 없다.
+                if (!m_lodImages[i].m_image || m_lodImages[i].m_image.use_count() != 1 || i + 1 == displayedLevel ||
+                    i + 1 == preparingLevel || i + 1 == fallbackLevel)
+                {
+                    continue;
+                }
+                if (oldest == m_lodImages.size() ||
+                    m_lodImages[i].m_lastUsedFrame < m_lodImages[oldest].m_lastUsedFrame)
+                {
+                    oldest = i;
+                }
+            }
+            if (oldest == m_lodImages.size())
             {
                 break;
             }
-
-            m_gpuTileBytes -= slot->m_byteSize;
-            *slot = {};
+            bytes -= m_lodImages[oldest].m_image->m_pixels.capacity();
+            ReleaseCpuImage(static_cast<std::uint32_t>(oldest + 1), std::move(m_lodImages[oldest].m_image));
+            m_lodImages[oldest].m_lastUsedFrame = 0;
         }
     }
 
+    // --- GPU 타일 조회 · 생성 --- //
     bool TileCache::TryGetCachedTile(TileIndex index, ID3D11ShaderResourceView*& imageView) noexcept
     {
         imageView = nullptr;
@@ -629,10 +537,7 @@ namespace D3D11ImageView
         return true;
     }
 
-    HRESULT TileCache::GetOrCreateTile(
-        ID3D11Device& device,
-        TileIndex index,
-        ID3D11ShaderResourceView*& imageView)
+    HRESULT TileCache::GetOrCreateTile(ID3D11Device& device, TileIndex index, ID3D11ShaderResourceView*& imageView)
     {
         imageView = nullptr;
 
@@ -714,10 +619,7 @@ namespace D3D11ImageView
         initialData.SysMemPitch = pixels.m_stride;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-        HRESULT result = device.CreateTexture2D(
-            &description,
-            &initialData,
-            texture.GetAddressOf());
+        HRESULT result = device.CreateTexture2D(&description, &initialData, texture.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -726,10 +628,7 @@ namespace D3D11ImageView
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> createdView;
 
-        result = device.CreateShaderResourceView(
-            texture.Get(),
-            nullptr,
-            createdView.GetAddressOf());
+        result = device.CreateShaderResourceView(texture.Get(), nullptr, createdView.GetAddressOf());
 
         if (FAILED(result))
         {
@@ -741,10 +640,7 @@ namespace D3D11ImageView
         m_tileDevice = &device;
 
         const std::uint64_t bytesPerPixel = BytesPerPixel(description.Format);
-        slot.m_byteSize =
-            static_cast<std::uint64_t>(description.Width) *
-            description.Height *
-            bytesPerPixel;
+        slot.m_byteSize = static_cast<std::uint64_t>(description.Width) * description.Height * bytesPerPixel;
 
         m_gpuTileBytes += slot.m_byteSize;
 
@@ -754,6 +650,110 @@ namespace D3D11ImageView
         return S_OK;
     }
 
+    // --- 캐시 예산 · 이미지 교체 --- //
+    std::uint64_t TileCache::CalculateCpuLodBudget() const noexcept
+    {
+        if (m_fixedCpuLodBudget)
+        {
+            return *m_fixedCpuLodBudget;
+        }
+
+        // 원본과 행 여백을 제외한 축소본만 집계한다. 홀수 크기도 실제 생성 규칙을 따른다.
+        const auto bytesPerPixel = BytesPerPixel(GetImageFormat());
+
+        if (!bytesPerPixel)
+        {
+            return MinAutoBudget;
+        }
+
+        std::uint64_t total = 0;
+        LodSize size{};
+
+        for (std::uint32_t level = 1; TryGetLodSize(level, size); ++level)
+        {
+            const auto pixels = static_cast<std::uint64_t>(size.m_width) * size.m_height;
+
+            if (pixels > (MaxAutoBudget - total) / bytesPerPixel)
+            {
+                return MaxAutoBudget;
+            }
+
+            total += pixels * bytesPerPixel;
+        }
+
+        return (std::max)(MinAutoBudget, total);
+    }
+
+    void TileCache::BeginImageChange() noexcept
+    {
+        ++m_imageGeneration;
+
+        // 0은 아직 발급하지 않은 번호로 남겨 둔다.
+        if (m_imageGeneration == 0)
+        {
+            ++m_imageGeneration;
+        }
+
+        CancelLodWork();
+
+        ReleaseCpuImage(0, std::move(m_originalImage));
+        for (std::uint32_t i = 0; i < m_lodImages.size(); ++i)
+        {
+            ReleaseCpuImage(i + 1, std::move(m_lodImages[i].m_image));
+        }
+
+        m_lodImages.clear();
+
+        m_tilesByLod.clear();
+        m_gpuTileBytes = 0;
+        m_currentFrame = 0;
+        m_tileDevice.Reset();
+    }
+
+    bool TileCache::TryCreateLodBuildRequest(std::uint32_t targetLevel, LodBuildRequest& request) const noexcept
+    {
+        request = {};
+
+        if (!HasImage() || m_imageGeneration == 0 || targetLevel >= GetLodCount())
+        {
+            return false;
+        }
+
+        // LOD 0 은 이미 보관 중인 원본이다
+        if (targetLevel == 0)
+        {
+            return false;
+        }
+
+        if (targetLevel <= m_lodImages.size() && m_lodImages[targetLevel - 1].m_image)
+        {
+            return false;
+        }
+
+        std::uint32_t sourceLevel = 0;
+        SharedLodImage source = m_originalImage;
+
+        // 목표보다 상세한 단계 중 가장 가까운 준비된 축소본을 찾는다.
+        for (std::uint32_t level = targetLevel - 1; level > 0; --level)
+        {
+            if (level <= m_lodImages.size() && m_lodImages[level - 1].m_image)
+            {
+                sourceLevel = level;
+                source = m_lodImages[level - 1].m_image;
+
+                break;
+            }
+        }
+
+        request.m_imageGeneration = m_imageGeneration;
+        request.m_sourceLevel = sourceLevel;
+        request.m_targetLevel = targetLevel;
+        request.m_source = std::move(source);
+
+        return true;
+    }
+
+    // --- LOD 축소 계산 --- //
     HRESULT TileCache::PrepareNextLod(
         const LodSize& sourceSize,
         std::uint32_t sourceStride,
@@ -764,8 +764,7 @@ namespace D3D11ImageView
     {
         // 1×1은 마지막 단계이므로 다음 LOD를 만들지 않는다.
         if ((sourceSize.m_width == 1 && sourceSize.m_height == 1) ||
-            !RequiredImageBytes(sourceSize.m_width, sourceSize.m_height,
-                sourceStride, format, sourcePixels.size()))
+            !RequiredImageBytes(sourceSize.m_width, sourceSize.m_height, sourceStride, format, sourcePixels.size()))
         {
             return E_INVALIDARG;
         }
@@ -859,8 +858,7 @@ namespace D3D11ImageView
                     for (std::uint32_t row = 0; row < rows; ++row)
                     {
                         const auto* sourceRow =
-                            sourcePixels.data() +
-                            static_cast<std::size_t>(sourceY + row) * sourceStride;
+                            sourcePixels.data() + static_cast<std::size_t>(sourceY + row) * sourceStride;
 
                         for (std::uint32_t column = 0; column < columns; ++column)
                         {
@@ -905,8 +903,7 @@ namespace D3D11ImageView
                     for (std::uint32_t row = 0; row < rows; ++row)
                     {
                         const auto* sourceRow =
-                            sourcePixels.data() +
-                            static_cast<std::size_t>(sourceY + row) * sourceStride;
+                            sourcePixels.data() + static_cast<std::size_t>(sourceY + row) * sourceStride;
 
                         for (std::uint32_t column = 0; column < columns; ++column)
                         {
