@@ -1,29 +1,61 @@
 # D3D11ImageView
 
-## 프로젝트 설명
+**English** · [한국어](README.ko.md)
 
-Direct3D 11 기반 이미지 뷰어 DLL이다. 자식 HWND에서 이미지 버퍼, D3D11 텍스처, 공유 텍스처를 표시하며 확대·이동, 오버레이, ROI 편집을 제공한다.
+D3D11ImageView embeds a GPU-accelerated image viewer in a Win32 child window. It displays pixel buffers and Direct3D 11 textures, with zoom, pan, overlays and region of interest (ROI) editing.
 
-## 빌드 환경
+## Features and API
 
-- Windows 10 또는 11 x64 및 Windows SDK
-- Visual Studio 2026의 **C++를 사용한 데스크톱 개발** 워크로드와 MSVC v145
-- C++20
+| API | Purpose |
+|---|---|
+| [ImageView](D3D11ImageView/ImageView.h) | Create an interactive viewer or a display-only surface for video. |
+| [TexturePoolTypes](D3D11ImageView/TexturePoolTypes.h) | Identify shared texture slots and frames in a registered pool. |
+| [ROI](D3D11ImageView/ROI.h) · [ROITypes](D3D11ImageView/ROITypes.h) | Define regions for annotation and editing. |
 
-## 저장소 배치와 빌드
+## Requirements
 
-다음 폴더를 같은 상위 폴더에 배치한다.
+- Windows 10 or 11 x64 and the Windows SDK
+- Visual Studio 2026 with **Desktop development with C++**, C++20 and MSVC v145
+- A Direct3D 11 capable graphics device for rendering or capture
+- No additional third-party SDK or custom environment variable is required.
+
+## Build
+
+Clone the following dependencies alongside `D3D11ImageView` under a directory named `Module`. [Core](https://github.com/KommyButterCream/Core) · [D3D11Engine](https://github.com/KommyButterCream/D3D11Engine)
 
 ```text
 Module/
 ├─ Core/
 ├─ D3D11Engine/
-├─ D3D11EngineInterface/
-├─ D3D11ImageIO/
-├─ D3D11UIFramework/
 └─ D3D11ImageView/
 ```
 
-Visual Studio 2026에서 `D3D11ImageView.sln`을 열고 `Debug|x64` 또는 `Release|x64`로 빌드한다. 결과 DLL은 솔루션의 `x64/Debug/` 또는 `x64/Release/`에 생성된다.
+The solution also references a local test host that is excluded from Git. Build the library project directly in a fresh checkout.
 
-실행 시 작업 디렉터리의 상위에 `Shaders/`가 있어야 한다.
+From the repository root, build [D3D11ImageView/D3D11ImageView.vcxproj](D3D11ImageView/D3D11ImageView.vcxproj) in **Developer PowerShell for VS 2026**.
+
+```powershell
+msbuild D3D11ImageView\D3D11ImageView.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PreferredToolArchitecture=x64
+```
+
+**Output** · `bin/x64/Release/D3D11ImageView.dll`
+
+For a debug build, replace `Release` with `Debug` in the command and output path.
+
+## Integration
+
+Link `D3D11ImageView.lib` from the output directory and place `D3D11ImageView.dll` next to the application executable.
+
+1. On the parent window’s UI thread, call `Create` or `CreateDisplayOnly` with the parent `HWND` and client bounds.
+2. Use `SetImageBGRA8` or `SetImageGray8` for CPU buffers. For a stream, register the shared texture pool once and call `SubmitTextureFrame` for each frame.
+3. Stop producers, unregister the pool if used, then call `Destroy` on the UI thread. The [shader source](D3D11ImageView/ImageShaderSource.h) is embedded.
+
+## Related project
+
+[HoloLink](https://github.com/KommyButterCream/HoloLink) · [ClientSession.cpp](https://github.com/KommyButterCream/HoloLink/blob/main/src/HoloLink.Runtime/ClientSession.cpp)
+
+See how the HoloLink client creates a display-only viewer for decoded frames.
+
+## License
+
+[MIT](LICENSE.txt) · Copyright (c) 2026 RYLYNN
