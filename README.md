@@ -2,6 +2,13 @@
 
 **English** · [한국어](README.ko.md)
 
+![C++20](https://img.shields.io/badge/C%2B%2B20-00599C?style=flat-square&logo=cplusplus&logoColor=white)
+![Direct3D 11](https://img.shields.io/badge/Direct3D%2011-107C41?style=flat-square)
+![HLSL](https://img.shields.io/badge/HLSL-107C41?style=flat-square)
+![GPU Rendering](https://img.shields.io/badge/GPU%20Rendering-107C41?style=flat-square)
+![ROI](https://img.shields.io/badge/ROI-07689F?style=flat-square)
+[![MIT License](https://img.shields.io/badge/License-MIT-238636?style=flat-square)](LICENSE.txt)
+
 D3D11ImageView embeds a GPU-accelerated image viewer in a Win32 child window. It displays pixel buffers and Direct3D 11 textures, with zoom, pan, overlays and region of interest (ROI) editing.
 
 ## Features and API

@@ -2,6 +2,13 @@
 
 [English](README.md) · **한국어**
 
+![C++20](https://img.shields.io/badge/C%2B%2B20-00599C?style=flat-square&logo=cplusplus&logoColor=white)
+![Direct3D 11](https://img.shields.io/badge/Direct3D%2011-107C41?style=flat-square)
+![HLSL](https://img.shields.io/badge/HLSL-107C41?style=flat-square)
+![GPU Rendering](https://img.shields.io/badge/GPU%20Rendering-107C41?style=flat-square)
+![ROI](https://img.shields.io/badge/ROI-07689F?style=flat-square)
+[![MIT License](https://img.shields.io/badge/License-MIT-238636?style=flat-square)](LICENSE.txt)
+
 D3D11ImageView는 Win32 자식 창에 GPU 가속 이미지 뷰어를 삽입하는 라이브러리입니다. 픽셀 버퍼와 Direct3D 11 텍스처를 표시하고 확대·이동, 오버레이, 관심 영역(ROI) 편집을 지원합니다.
 
 ## 주요 기능과 API
