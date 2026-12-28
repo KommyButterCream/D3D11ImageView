@@ -621,6 +621,71 @@ namespace D3D11ImageView
 		return result;
 	}
 
+	HRESULT Engine::SetOverlay(const ImageDataView& overlay)
+	{
+		auto* context = m_renderEngine.GetImmediateContext();
+
+		if (!context || !m_imageLayer)
+		{
+			return E_UNEXPECTED;
+		}
+
+		return m_imageLayer->SetOverlay(*context, overlay);
+	}
+
+	HRESULT Engine::SetImageWithOverlay(ImageData image, const ImageDataView& overlay)
+	{
+		auto* context = m_renderEngine.GetImmediateContext();
+
+		if (!context || !m_imageLayer)
+		{
+			return E_UNEXPECTED;
+		}
+
+		const ImageSize previous = m_imageLayer->GetImageSize();
+		const HRESULT result = m_imageLayer->SetImageWithOverlay(*context, std::move(image), overlay);
+
+		if (SUCCEEDED(result))
+		{
+			UpdateCameraForImage(previous != m_imageLayer->GetImageSize());
+		}
+
+		return result;
+	}
+
+	HRESULT Engine::SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors)
+	{
+		auto* context = m_renderEngine.GetImmediateContext();
+
+		if (!context || !m_imageLayer)
+		{
+			return E_UNEXPECTED;
+		}
+
+		return m_imageLayer->SetOverlayColorMap(*context, colors);
+	}
+
+	HRESULT Engine::SetOverlayOptions(const OverlayOptions& options) noexcept
+	{
+		return m_imageLayer ? m_imageLayer->SetOverlayOptions(options) : E_UNEXPECTED;
+	}
+
+	void Engine::SetOverlayVisible(bool visible) noexcept
+	{
+		if (m_imageLayer)
+		{
+			m_imageLayer->SetOverlayVisible(visible);
+		}
+	}
+
+	void Engine::ClearOverlay() noexcept
+	{
+		if (m_imageLayer)
+		{
+			m_imageLayer->ClearOverlay();
+		}
+	}
+
 	SharedImage Engine::OriginalImage() const noexcept
 	{
 		return m_imageLayer ? m_imageLayer->OriginalImage() : nullptr;

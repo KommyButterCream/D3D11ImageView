@@ -100,6 +100,36 @@ namespace D3D11ImageView
 		return m_impl->ClearImage();
 	}
 
+	HRESULT ImageView::SetOverlay(const ImageDataView& overlay)
+	{
+		return m_impl->SetOverlay(overlay);
+	}
+
+	HRESULT ImageView::SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay)
+	{
+		return m_impl->SetImageWithOverlay(image, overlay);
+	}
+
+	HRESULT ImageView::SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors)
+	{
+		return m_impl->SetOverlayColorMap(colors);
+	}
+
+	HRESULT ImageView::SetOverlayOptions(const OverlayOptions& options)
+	{
+		return m_impl->SetOverlayOptions(options);
+	}
+
+	HRESULT ImageView::SetOverlayVisible(bool visible) noexcept
+	{
+		return m_impl->SetOverlayVisible(visible);
+	}
+
+	HRESULT ImageView::ClearOverlay() noexcept
+	{
+		return m_impl->ClearOverlay();
+	}
+
 	// --- 공유 텍스처 풀 --- //
 	HRESULT ImageView::RegisterTexturePool(
 	    std::span<const TexturePoolSlot> slots,

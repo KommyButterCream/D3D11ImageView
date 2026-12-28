@@ -118,6 +118,13 @@ namespace D3D11ImageView
 			return result;
 		}
 
+		result = CreateOverlayResources(device, resources);
+
+		if (FAILED(result))
+		{
+			return result;
+		}
+
 		// 모든 생성이 성공해야 렌더링에 사용할 수 있는 상태로 전환한다.
 		m_resources = std::move(resources);
 		m_device = &device;
@@ -147,6 +154,8 @@ namespace D3D11ImageView
 		m_imageTexture = {};
 		m_copyTexture = {};
 
+		ClearOverlay();
+
 		return S_OK;
 	}
 
@@ -156,6 +165,8 @@ namespace D3D11ImageView
 		m_lod = {};
 		m_imageTexture = {};
 		m_copyTexture = {};
+
+		ClearOverlay();
 	}
 
 	SharedImage ImageLayer::OriginalImage() const noexcept
@@ -192,6 +203,20 @@ namespace D3D11ImageView
 		}
 
 		result = CreatePixelShader(device, "PSGrayMain", resources.m_grayPixelShader);
+		if (FAILED(result))
+		{
+			return result;
+		}
+
+		result = CreatePixelShader(device, "PSIndexedOverlayMain", resources.m_indexedOverlayPixelShader);
+
+		if (FAILED(result))
+		{
+			return result;
+		}
+
+		result = CreatePixelShader(device, "PSScalarOverlayMain", resources.m_scalarOverlayPixelShader);
+
 		if (FAILED(result))
 		{
 			return result;

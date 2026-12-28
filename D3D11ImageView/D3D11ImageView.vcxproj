@@ -165,6 +165,7 @@
     <ClCompile Include="CameraAnimation.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ImageLayer.cpp" />
+    <ClCompile Include="ImageLayer_Overlay.cpp" />
     <ClCompile Include="ImageLayer_Render.cpp" />
     <ClCompile Include="ImageLayer_Tile.cpp" />
     <ClCompile Include="ImageLayer_Texture.cpp" />
@@ -224,6 +225,7 @@
   <!-- 소스 헤더 위치는 유지하고 배포용 공개 헤더만 복사한다. -->
   <ItemGroup>
     <PublicHeader Include="ImageView.h" />
+    <PublicHeader Include="ImageData.h" />
     <PublicHeader Include="ROITypes.h" />
     <PublicHeader Include="Layer.h" />
     <PublicHeader Include="FrameContext.h" />

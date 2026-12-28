@@ -64,6 +64,14 @@ namespace D3D11ImageView
 		HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
 		HRESULT ClearImage() noexcept;
 
+		// --- 이미지 Overlay --- //
+		HRESULT SetOverlay(const ImageDataView& overlay);
+		HRESULT SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay);
+		HRESULT SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors);
+		HRESULT SetOverlayOptions(const OverlayOptions& options);
+		HRESULT SetOverlayVisible(bool visible) noexcept;
+		HRESULT ClearOverlay() noexcept;
+
 		// --- 공유 텍스처 풀 --- //
 		[[nodiscard]] HRESULT RegisterTexturePool(
 		    TextureHandleKind kind,
@@ -185,6 +193,12 @@ namespace D3D11ImageView
 				SetCpuLodBudget,
 				GetOriginalImage,
 				SetImage,
+				SetOverlay,
+				SetImageWithOverlay,
+				SetOverlayColorMap,
+				SetOverlayOptions,
+				SetOverlayVisible,
+				ClearOverlay,
 				SetImageTexture,
 				SetImageSharedTexture,
 				RegisterTexturePool,
@@ -209,6 +223,14 @@ namespace D3D11ImageView
 				Crosshair,
 				MenuInput
 			};
+
+			struct ImagePair
+			{
+				ImageData m_image;
+				ImageData m_overlay;
+			};
+
+			using ColorMap = std::vector<D2D1_COLOR_F>;
 
 			struct ControlData
 			{
@@ -278,6 +300,7 @@ namespace D3D11ImageView
 				case Type::SetPanInertiaEnabled:
 				case Type::SetCpuLodBudget:
 				case Type::SetImageVisible:
+				case Type::SetOverlayVisible:
 					m_data.emplace<ControlData>();
 					break;
 
@@ -291,7 +314,20 @@ namespace D3D11ImageView
 					break;
 
 				case Type::SetImage:
+				case Type::SetOverlay:
 					m_data.emplace<ImageData>();
+					break;
+
+				case Type::SetImageWithOverlay:
+					m_data.emplace<ImagePair>();
+					break;
+
+				case Type::SetOverlayColorMap:
+					m_data.emplace<ColorMap>();
+					break;
+
+				case Type::SetOverlayOptions:
+					m_data.emplace<OverlayOptions>();
 					break;
 
 				case Type::SetImageTexture:
@@ -332,6 +368,7 @@ namespace D3D11ImageView
 				case Type::StopAnimation:
 				case Type::GetOriginalImage:
 				case Type::ClearImage:
+				case Type::ClearOverlay:
 				case Type::ToggleImageVisible:
 				case Type::ClearROIs:
 				case Type::GetSelectedROI:
@@ -357,6 +394,21 @@ namespace D3D11ImageView
 			ImageData& Image()
 			{
 				return std::get<ImageData>(m_data);
+			}
+
+			ImagePair& Images()
+			{
+				return std::get<ImagePair>(m_data);
+			}
+
+			ColorMap& Colors()
+			{
+				return std::get<ColorMap>(m_data);
+			}
+
+			OverlayOptions& Options()
+			{
+				return std::get<OverlayOptions>(m_data);
 			}
 
 			TextureData& Texture()
@@ -399,6 +451,9 @@ namespace D3D11ImageView
 			    ControlData,
 			    MotionData,
 			    ImageData,
+			    ImagePair,
+			    ColorMap,
+			    OverlayOptions,
 			    TextureData,
 			    PoolData,
 			    FrameData,

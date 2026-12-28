@@ -1,9 +1,12 @@
 #include "ImageView_Impl.h"
 
+#include "ImageData.h"
+
 #include <atomic>   // for std::memory_order_relaxed
 #include <cmath>    // for std::isfinite
 #include <cstddef>  // for std::size_t
 #include <cstdint>  // for std::uint8_t, std::uint32_t, std::uint64_t
+#include <cstring>  // for std::memcpy
 #include <limits>   // for std::numeric_limits
 #include <memory>   // for std::unique_ptr, std::make_unique
 #include <mutex>    // for std::lock_guard, std::mutex
@@ -14,6 +17,31 @@
 
 namespace D3D11ImageView
 {
+	namespace
+	{
+		// 마지막 행 뒤의 여백을 제외한 범위만 명령이 소유한다.
+		void CopyImageData(ImageData& destination, const ImageDataView& source, std::size_t bytes)
+		{
+			destination.m_size = source.m_size;
+			destination.m_stride = source.m_stride;
+			destination.m_format = source.m_format;
+			destination.m_pixels.resize(bytes);
+			std::memcpy(destination.m_pixels.data(), source.m_pixels.data(), bytes);
+		}
+
+		std::size_t OverlayBytes(const ImageDataView& overlay) noexcept
+		{
+			const auto [width, height] = overlay.m_size;
+
+			if (width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+			{
+				return 0;
+			}
+
+			return RequiredOverlayBytes(width, height, overlay.m_stride, overlay.m_format, overlay.m_pixels.size());
+		}
+	}
+
 	// --- 윈도우 · 상태 조회 --- //
 	HRESULT ImageView_Impl::GetLastResult() const noexcept
 	{
@@ -157,6 +185,134 @@ namespace D3D11ImageView
 	HRESULT ImageView_Impl::ClearImage() noexcept
 	{
 		RenderCommand command(RenderCommand::Type::ClearImage);
+
+		return PostRenderCommand(std::move(command));
+	}
+
+	HRESULT ImageView_Impl::SetOverlay(const ImageDataView& overlay)
+	{
+		const HRESULT ready = CheckReady();
+
+		if (FAILED(ready))
+		{
+			return ready;
+		}
+
+		const auto bytes = OverlayBytes(overlay);
+
+		if (!bytes)
+		{
+			return E_INVALIDARG;
+		}
+
+		try
+		{
+			RenderCommand command(RenderCommand::Type::SetOverlay);
+			CopyImageData(command.Image(), overlay, bytes);
+
+			return PostRenderCommand(std::move(command));
+		}
+		catch (const std::bad_alloc&)
+		{
+			return E_OUTOFMEMORY;
+		}
+		catch (...)
+		{
+			return E_FAIL;
+		}
+	}
+
+	HRESULT ImageView_Impl::SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay)
+	{
+		const HRESULT ready = CheckReady();
+
+		if (FAILED(ready))
+		{
+			return ready;
+		}
+
+		const auto overlayBytes = OverlayBytes(overlay);
+		const auto imageBytes = RequiredImageBytes(
+			image.m_size.m_width,
+			image.m_size.m_height,
+			image.m_stride,
+			image.m_format,
+			image.m_pixels.size());
+
+		if (image.m_size != overlay.m_size || !imageBytes || !overlayBytes)
+		{
+			return E_INVALIDARG;
+		}
+
+		try
+		{
+			RenderCommand command(RenderCommand::Type::SetImageWithOverlay);
+			auto& images = command.Images();
+			CopyImageData(images.m_image, image, imageBytes);
+			CopyImageData(images.m_overlay, overlay, overlayBytes);
+
+			return PostRenderCommand(std::move(command));
+		}
+		catch (const std::bad_alloc&)
+		{
+			return E_OUTOFMEMORY;
+		}
+		catch (...)
+		{
+			return E_FAIL;
+		}
+	}
+
+	HRESULT ImageView_Impl::SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors)
+	{
+		const HRESULT ready = CheckReady();
+
+		if (FAILED(ready))
+		{
+			return ready;
+		}
+
+		if (colors.size() != 256)
+		{
+			return E_INVALIDARG;
+		}
+
+		try
+		{
+			RenderCommand command(RenderCommand::Type::SetOverlayColorMap);
+			command.Colors().assign(colors.begin(), colors.end());
+
+			return PostRenderCommand(std::move(command));
+		}
+		catch (const std::bad_alloc&)
+		{
+			return E_OUTOFMEMORY;
+		}
+		catch (...)
+		{
+			return E_FAIL;
+		}
+	}
+
+	HRESULT ImageView_Impl::SetOverlayOptions(const OverlayOptions& options)
+	{
+		RenderCommand command(RenderCommand::Type::SetOverlayOptions);
+		command.Options() = options;
+
+		return PostRenderCommand(std::move(command));
+	}
+
+	HRESULT ImageView_Impl::SetOverlayVisible(bool visible) noexcept
+	{
+		RenderCommand command(RenderCommand::Type::SetOverlayVisible);
+		command.Control().m_enabled = visible;
+
+		return PostRenderCommand(std::move(command));
+	}
+
+	HRESULT ImageView_Impl::ClearOverlay() noexcept
+	{
+		RenderCommand command(RenderCommand::Type::ClearOverlay);
 
 		return PostRenderCommand(std::move(command));
 	}

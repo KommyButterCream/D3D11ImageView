@@ -3,12 +3,14 @@
 // --- 프로젝트 헤더 --- //
 #include "Camera.h"
 #include "Export.h"
+#include "ImageData.h"
 #include "Layer.h"
 #include "ROITypes.h"
 #include "TexturePoolTypes.h"
 
 // --- Windows · Direct3D --- //
 #include <d3d11.h> // for ID3D11Texture2D
+#include <d2d1.h> // for D2D1_COLOR_F
 
 // --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint8_t, std::uint64_t
@@ -105,6 +107,27 @@ namespace D3D11ImageView
 		D3D11IMAGEVIEW_API HRESULT
 		SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
 		D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
+
+		// --- Overlay --- //
+		// 기존 원본에 동일한 크기의 UINT8 또는 Float32 Overlay를 등록한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetOverlay(const ImageDataView& overlay);
+
+		// 원본과 Overlay를 하나의 렌더링 명령으로 제출한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageWithOverlay(
+			const ImageDataView& image,
+			const ImageDataView& overlay);
+
+		// UINT8 클래스 색상 또는 Float32 연속 색상표로 사용할 256개 색상을 설정한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors);
+
+		// 기존 Overlay를 유지한 채 불투명도와 표시 범위를 변경한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetOverlayOptions(const OverlayOptions& options);
+
+		// Overlay 데이터를 유지하면서 표시 여부만 변경한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetOverlayVisible(bool visible) noexcept;
+
+		// Overlay 데이터만 제거하고 ColorMap과 표시 설정은 유지한다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT ClearOverlay() noexcept;
 
 		// --- 공유 텍스처 풀 --- //
 		// UI 또는 제어 스레드에서 호출한다.

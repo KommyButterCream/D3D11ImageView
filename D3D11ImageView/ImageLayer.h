@@ -8,8 +8,9 @@
 
 // --- Windows · Direct3D --- //
 #include <dxgi.h>       // for IDXGIKeyedMutex
-#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
+#include <d3d11.h> // for ID3D11Device, ID3D11DeviceContext, ID3D11Texture1D, ID3D11Texture2D, ID3D11VertexShader, ID3D11PixelShader, ID3D11Buffer, ID3D11InputLayout, ID3D11ShaderResourceView, ID3D11SamplerState, DXGI_FORMAT, HRESULT
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
+#include <d2d1.h> // for D2D1_COLOR_F
 
 // --- 표준 라이브러리 --- //
 #include <cstdint> // for std::uint32_t, std::uint64_t
@@ -34,6 +35,18 @@ namespace D3D11ImageView
 		HRESULT SetOwnedImage(ImageData image);
 
 		void ClearImage() noexcept;
+
+		// --- Overlay --- //
+		HRESULT SetOverlay(ID3D11DeviceContext& context, const ImageDataView& overlay);
+		HRESULT SetImageWithOverlay(ID3D11DeviceContext& context, ImageData image, const ImageDataView& overlay);
+
+		HRESULT SetOverlayColorMap(ID3D11DeviceContext& context, std::span<const D2D1_COLOR_F> colors);
+
+		HRESULT SetOverlayOptions(const OverlayOptions& options) noexcept;
+
+		void SetOverlayVisible(bool visible) noexcept;
+
+		void ClearOverlay() noexcept;
 
 		// --- 외부 텍스처 입력 --- //
 		HRESULT SetImageTexture(ID3D11DeviceContext& context, ID3D11Texture2D* texture);
@@ -116,7 +129,7 @@ namespace D3D11ImageView
 
 		// --- 렌더링 자원 및 셰이더 입력 --- //
 		// 타일 경계를 확인할 때만 true로 설정한다.
-		static constexpr bool renderWireFrame = true;
+		static constexpr bool renderWireFrame = false;
 
 		struct RenderResources
 		{
@@ -128,6 +141,16 @@ namespace D3D11ImageView
 			Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
 			Microsoft::WRL::ComPtr<ID3D11Buffer> m_transformBuffer;
 			Microsoft::WRL::ComPtr<ID3D11SamplerState> m_sampler;
+
+			// Overlay 데이터 해석 방식에 따라 선택할 Pixel Shader
+			Microsoft::WRL::ComPtr<ID3D11PixelShader> m_indexedOverlayPixelShader;
+			Microsoft::WRL::ComPtr<ID3D11PixelShader> m_scalarOverlayPixelShader;
+
+			// UINT8과 Float32 Overlay가 공유하는 색상표
+			Microsoft::WRL::ComPtr<ID3D11Texture1D> m_colorMapTexture;
+			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_colorMapView;
+
+			Microsoft::WRL::ComPtr<ID3D11Buffer> m_overlayParameterBuffer;
 		};
 
 		struct Vertex
@@ -151,10 +174,27 @@ namespace D3D11ImageView
 			float m_uvScaleY;
 			float m_uvOffsetX;
 			float m_uvOffsetY;
+
+			// 전체 원본 이미지 기준 Overlay 영역
+			float m_overlayScaleX;
+			float m_overlayScaleY;
+			float m_overlayOffsetX;
+			float m_overlayOffsetY;
 		};
 
 		// HLSL의 float2 네 개와 동일한 메모리 배치를 유지한다.
-		static_assert(sizeof(ImageTransform) == 32);
+		static_assert(sizeof(ImageTransform) == 48);
+
+		// Pixel Shader의 OverlayParameterBuffer와 동일한 메모리 배치
+		struct OverlayParameters
+		{
+			float m_opacity;
+			float m_minValue;
+			float m_maxValue;
+			std::uint32_t m_grayImage;
+		};
+
+		static_assert(sizeof(OverlayParameters) == 16);
 
 		struct ImageRegion
 		{
@@ -212,8 +252,10 @@ namespace D3D11ImageView
 		// --- 초기화 --- //
 		static HRESULT CreateShadersAndLayout(ID3D11Device& device, RenderResources& resources);
 		static HRESULT CreateBuffersAndSampler(ID3D11Device& device, RenderResources& resources);
+		static HRESULT CreateOverlayResources(ID3D11Device& device, RenderResources& resources);
 
 		// --- 공통 렌더링 --- //
+		[[nodiscard]] bool IsOverlayActive() const noexcept;
 		[[nodiscard]] ID3D11PixelShader* ImagePixelShader() const noexcept;
 		void BindPipeline(ID3D11DeviceContext& context) const noexcept;
 		void RenderTexture(const FrameContext& frame) const noexcept;
@@ -268,6 +310,14 @@ namespace D3D11ImageView
 		    const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
 		void CommitTextureCopy() noexcept;
 
+		// --- Overlay Texture --- //
+		HRESULT PrepareOverlayTexture(
+		    ID3D11DeviceContext& context,
+		    const ImageDataView& overlay,
+		    ImageSize imageSize,
+		    ImageTexture& prepared);
+		HRESULT UploadOverlay(ID3D11DeviceContext& context, const ImageDataView& overlay, ImageTexture prepared);
+
 	private:
 		Microsoft::WRL::ComPtr<ID3D11Device> m_device;
 		RenderResources m_resources;
@@ -282,5 +332,10 @@ namespace D3D11ImageView
 
 		// 풀을 해제해도 마지막으로 표시한 복사본은 유지한다.
 		TexturePool m_pool;
+
+		// 원본과 동일한 해상도의 단일 Overlay Texture
+		ImageTexture m_overlayTexture;
+		OverlayOptions m_overlayOptions{};
+		bool m_overlayVisible = true;
 	};
 }

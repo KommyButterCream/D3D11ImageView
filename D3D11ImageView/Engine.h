@@ -115,6 +115,14 @@ namespace D3D11ImageView
 		// --- CPU 이미지 입력 · 표시 상태 --- //
 		void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
 		HRESULT SetOwnedImage(ImageData image);
+
+		// --- 이미지 Overlay --- //
+		HRESULT SetOverlay(const ImageDataView& overlay);
+		HRESULT SetImageWithOverlay(ImageData image, const ImageDataView& overlay);
+		HRESULT SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors);
+		HRESULT SetOverlayOptions(const OverlayOptions& options) noexcept;
+		void SetOverlayVisible(bool visible) noexcept;
+		void ClearOverlay() noexcept;
 		SharedImage OriginalImage() const noexcept;
 
 		void ClearImage() noexcept;

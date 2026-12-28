@@ -373,7 +373,14 @@ namespace D3D11ImageView
 
 			context.CopyResource(m_imageTexture.m_texture.Get(), &texture);
 
-			return m_device->GetDeviceRemovedReason();
+			const HRESULT copyResult = m_device->GetDeviceRemovedReason();
+
+			if (SUCCEEDED(copyResult))
+			{
+				ClearOverlay();
+			}
+
+			return copyResult;
 		}
 
 		const HRESULT result = PrepareTextureCopy(context, texture, sourceDesc);
@@ -465,5 +472,7 @@ namespace D3D11ImageView
 		{
 			m_copyTexture = {};
 		}
+
+		ClearOverlay();
 	}
 }

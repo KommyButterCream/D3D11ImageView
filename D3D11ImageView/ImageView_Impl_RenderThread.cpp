@@ -108,6 +108,8 @@ namespace D3D11ImageView
 		switch (command.GetType())
 		{
 		case RenderCommand::Type::SetImage:
+		case RenderCommand::Type::SetOverlay:
+		case RenderCommand::Type::SetImageWithOverlay:
 			if (result != E_INVALIDARG && result != E_OUTOFMEMORY)
 			{
 				return false;
@@ -115,6 +117,8 @@ namespace D3D11ImageView
 
 			break;
 
+		case RenderCommand::Type::SetOverlayColorMap:
+		case RenderCommand::Type::SetOverlayOptions:
 		case RenderCommand::Type::SetImageTexture:
 			if (result != E_INVALIDARG)
 			{
@@ -744,6 +748,39 @@ namespace D3D11ImageView
 					    command,
 					    command.m_completion->m_original ? S_OK : HRESULT_FROM_WIN32(ERROR_NO_DATA));
 					continue;
+
+				case RenderCommand::Type::SetOverlay:
+					result = m_engine.SetOverlay(command.Image().View());
+					break;
+
+				case RenderCommand::Type::SetImageWithOverlay:
+				{
+					auto& images = command.Images();
+					result = m_engine.SetImageWithOverlay(std::move(images.m_image), images.m_overlay.View());
+
+					if (SUCCEEDED(result))
+					{
+						m_hasPendingVideoFrame = false;
+					}
+
+					break;
+				}
+
+				case RenderCommand::Type::SetOverlayColorMap:
+					result = m_engine.SetOverlayColorMap(command.Colors());
+					break;
+
+				case RenderCommand::Type::SetOverlayOptions:
+					result = m_engine.SetOverlayOptions(command.Options());
+					break;
+
+				case RenderCommand::Type::SetOverlayVisible:
+					m_engine.SetOverlayVisible(command.Control().m_enabled);
+					break;
+
+				case RenderCommand::Type::ClearOverlay:
+					m_engine.ClearOverlay();
+					break;
 
 				case RenderCommand::Type::SetImage: {
 					result = m_engine.SetOwnedImage(std::move(command.Image()));
