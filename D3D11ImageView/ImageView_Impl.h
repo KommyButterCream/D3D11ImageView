@@ -67,7 +67,7 @@ namespace D3D11ImageView
 
 		// --- 이미지 Overlay --- //
 		HRESULT SetOverlay(const ImageDataView& overlay);
-		HRESULT SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay);
+		HRESULT SetImageFrame(const ImageDataView& image, std::uint64_t frameId, const ImageDataView* overlay);
 		HRESULT SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors);
 		HRESULT SetOverlayOptions(const OverlayOptions& options);
 		HRESULT SetOverlayVisible(bool visible) noexcept;

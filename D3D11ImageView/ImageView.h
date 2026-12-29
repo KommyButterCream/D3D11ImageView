@@ -110,6 +110,11 @@ namespace D3D11ImageView
 		SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
 		D3D11IMAGEVIEW_API HRESULT
 		SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
+		// 프레임 ID와 선택적 마스크를 원본과 같은 명령으로 제출한다. ID 0은 미지정이다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageFrame(
+			const ImageDataView& image,
+			std::uint64_t frameId,
+			const ImageDataView* overlay = nullptr);
 		D3D11IMAGEVIEW_API HRESULT ClearImage() noexcept;
 
 		// --- Overlay --- //

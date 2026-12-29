@@ -257,7 +257,10 @@ namespace D3D11ImageView
 		}
 	}
 
-	HRESULT ImageView_Impl::SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay)
+	HRESULT ImageView_Impl::SetImageFrame(
+		const ImageDataView& image,
+		std::uint64_t frameId,
+		const ImageDataView* overlay)
 	{
 		const HRESULT ready = CheckReady();
 
@@ -266,7 +269,7 @@ namespace D3D11ImageView
 			return ready;
 		}
 
-		const auto overlayBytes = OverlayBytes(overlay);
+		const auto overlayBytes = overlay ? OverlayBytes(*overlay) : 0;
 		const auto imageBytes = RequiredImageBytes(
 			image.m_size.m_width,
 			image.m_size.m_height,
@@ -274,17 +277,23 @@ namespace D3D11ImageView
 			image.m_format,
 			image.m_pixels.size());
 
-		if (image.m_size != overlay.m_size || !imageBytes || !overlayBytes)
+		if (!imageBytes || (overlay && (image.m_size != overlay->m_size || !overlayBytes)))
 		{
 			return E_INVALIDARG;
 		}
 
 		try
 		{
-			RenderCommand command(RenderCommand::Type::SetImageWithOverlay);
-			auto& images = command.Images();
-			CopyImageData(images.m_image, image, imageBytes);
-			CopyImageData(images.m_overlay, overlay, overlayBytes);
+			const auto type = overlay ? RenderCommand::Type::SetImageWithOverlay : RenderCommand::Type::SetImage;
+			RenderCommand command(type);
+			auto& owned = overlay ? command.Images().m_image : command.Image();
+			CopyImageData(owned, image, imageBytes);
+			owned.m_frameId = frameId;
+
+			if (overlay)
+			{
+				CopyImageData(command.Images().m_overlay, *overlay, overlayBytes);
+			}
 
 			return PostRenderCommand(std::move(command));
 		}

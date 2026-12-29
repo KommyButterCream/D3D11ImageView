@@ -377,6 +377,7 @@ namespace D3D11ImageView
 			return E_FAIL;
 		}
 
+		const auto original = OriginalImage();
 		const FrameContext frameContext{
 			*m_renderEngine.GetImmediateContext(),
 			m_camera,
@@ -385,6 +386,7 @@ namespace D3D11ImageView
 			*m_renderEngine.GetD2DContext(),
 			*m_renderEngine.GetWriteFactory(),
 			static_cast<float>(dpi) / 96.0f,
+			original ? original->m_frameId : 0,
 		};
 
 		for (const auto& layer : m_layers)

@@ -100,6 +100,11 @@ namespace D3D11ImageView
 		return m_impl->SetImageGray8(width, height, stride, pixels);
 	}
 
+	HRESULT ImageView::SetImageFrame(const ImageDataView& image, std::uint64_t frameId, const ImageDataView* overlay)
+	{
+		return m_impl->SetImageFrame(image, frameId, overlay);
+	}
+
 	HRESULT ImageView::ClearImage() noexcept
 	{
 		return m_impl->ClearImage();
@@ -112,7 +117,7 @@ namespace D3D11ImageView
 
 	HRESULT ImageView::SetImageWithOverlay(const ImageDataView& image, const ImageDataView& overlay)
 	{
-		return m_impl->SetImageWithOverlay(image, overlay);
+		return SetImageFrame(image, 0, &overlay);
 	}
 
 	HRESULT ImageView::SetOverlayColorMap(std::span<const D2D1_COLOR_F> colors)

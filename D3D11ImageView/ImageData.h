@@ -3,7 +3,7 @@
 #include <dxgiformat.h>
 
 #include <cstddef> // for std::byte, std::size_t
-#include <cstdint> // for std::uint32_t, std::uint8_t
+#include <cstdint> // for std::uint32_t, std::uint8_t, std::uint64_t
 #include <memory>  // for std::shared_ptr
 #include <span>    // for std::as_bytes, std::span
 #include <vector>  // for std::vector
@@ -125,6 +125,7 @@ namespace D3D11ImageView
 		std::uint32_t m_stride = 0;
 		DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
 		std::vector<std::uint8_t> m_pixels;
+		std::uint64_t m_frameId = 0;
 
 		// 원본이 소멸하거나 픽셀 저장소가 재할당되면 뷰도 무효가 된다.
 		[[nodiscard]] ImageDataView View() const & noexcept

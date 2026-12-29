@@ -6,7 +6,7 @@
 #include <d2d1_1.h> // for ID2D1DeviceContext
 #include <dwrite.h> // for IDWriteFactory
 
-#include <cstdint> // for std::uint32_t
+#include <cstdint> // for std::uint32_t, std::uint64_t
 
 namespace D3D11ImageView
 {
@@ -25,5 +25,8 @@ namespace D3D11ImageView
 
 		// DIP 단위의 화면 크기를 픽셀로 변환하는 배율이다.
 		float m_dpiScale = 1.0f;
+
+		// 현재 표시 중인 CPU 원본의 식별자다. 지정하지 않은 입력은 0이다.
+		std::uint64_t m_frameId = 0;
 	};
 }
