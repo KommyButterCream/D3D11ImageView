@@ -738,6 +738,10 @@ namespace D3D11ImageView
 					m_engine.SetPanInertiaEnabled(command.Control().m_enabled);
 					break;
 
+				case RenderCommand::Type::SetImageUploadMode:
+					m_engine.SetImageUploadMode(command.Control().m_uploadMode);
+					break;
+
 				case RenderCommand::Type::SetCpuLodBudget:
 					m_engine.SetCpuLodBudgetBytes(command.Control().m_cpuLodBudget);
 					break;
@@ -1228,6 +1232,7 @@ namespace D3D11ImageView
 
 			if (SUCCEEDED(result))
 			{
+				m_engine.SetImageUploadMode(m_settings.m_uploadMode);
 				m_engine.SetCpuLodBudgetBytes(m_settings.m_cpuLodBudget);
 				result = m_engine.SetLodWakeEvent(m_renderWakeEvent);
 			}

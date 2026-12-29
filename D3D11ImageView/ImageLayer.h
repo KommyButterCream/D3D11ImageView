@@ -32,7 +32,7 @@ namespace D3D11ImageView
 		void Shutdown() noexcept override;
 
 		// --- CPU 이미지 입력 --- //
-		HRESULT SetOwnedImage(ImageData image);
+		HRESULT SetOwnedImage(ID3D11DeviceContext& context, ImageData image);
 
 		void ClearImage() noexcept;
 
@@ -85,7 +85,12 @@ namespace D3D11ImageView
 
 		[[nodiscard]] bool HasPendingTileUploads() const noexcept
 		{
-			return IsVisible() && m_tileCache.HasImage() && m_lod.m_hasPendingUploads;
+			return IsVisible() && !m_imageTexture.m_srv && m_tileCache.HasImage() && m_lod.m_hasPendingUploads;
+		}
+
+		void SetImageUploadMode(ImageUploadMode mode) noexcept
+		{
+			m_uploadMode = mode;
 		}
 
 		void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
@@ -310,6 +315,11 @@ namespace D3D11ImageView
 		    const D3D11_TEXTURE2D_DESC& sourceDesc) noexcept;
 		void CommitTextureCopy() noexcept;
 
+		HRESULT PrepareTexture(
+			const ImageTexture& current,
+			const ImageDataView& source,
+			ImageTexture& prepared) const noexcept;
+
 		// --- Overlay Texture --- //
 		HRESULT PrepareOverlayTexture(
 		    ID3D11DeviceContext& context,
@@ -322,7 +332,8 @@ namespace D3D11ImageView
 		Microsoft::WRL::ComPtr<ID3D11Device> m_device;
 		RenderResources m_resources;
 
-		// CPU 입력은 원본의 크기와 형식을 타일 캐시에서 읽는다.
+		// CPU 원본과 픽셀 조회는 항상 TileCache가 담당한다. 단일 SRV가 있으면 타일 생성을 건너뛴다.
+		ImageUploadMode m_uploadMode = ImageUploadMode::Auto;
 		TileCache m_tileCache;
 		LodState m_lod;
 

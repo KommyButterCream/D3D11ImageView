@@ -596,6 +596,14 @@ namespace D3D11ImageView
 	}
 
 	// --- CPU 이미지 입력 · 표시 상태 --- //
+	void Engine::SetImageUploadMode(ImageUploadMode mode) noexcept
+	{
+		if (m_imageLayer)
+		{
+			m_imageLayer->SetImageUploadMode(mode);
+		}
+	}
+
 	void Engine::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
 	{
 		if (m_imageLayer)
@@ -606,16 +614,19 @@ namespace D3D11ImageView
 
 	HRESULT Engine::SetOwnedImage(ImageData image)
 	{
-		if (!m_imageLayer)
+		auto* context = m_renderEngine.GetImmediateContext();
+
+		if (!context || !m_imageLayer)
 		{
 			return E_UNEXPECTED;
 		}
 
-		const HRESULT result = m_imageLayer->SetOwnedImage(std::move(image));
+		const auto previous = m_imageLayer->GetImageSize();
+		const HRESULT result = m_imageLayer->SetOwnedImage(*context, std::move(image));
 
 		if (SUCCEEDED(result))
 		{
-			UpdateCameraForImage(true);
+			UpdateCameraForImage(previous != m_imageLayer->GetImageSize());
 		}
 
 		return result;

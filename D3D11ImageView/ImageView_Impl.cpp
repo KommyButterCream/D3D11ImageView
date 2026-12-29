@@ -142,6 +142,41 @@ namespace D3D11ImageView
 		return PostRenderCommand(std::move(command));
 	}
 
+	HRESULT ImageView_Impl::SetImageUploadMode(ImageUploadMode mode) noexcept
+	{
+		const HRESULT threadResult = CheckThread();
+		if (FAILED(threadResult))
+		{
+			return threadResult;
+		}
+
+		if (mode != ImageUploadMode::Auto && mode != ImageUploadMode::SingleTexture && mode != ImageUploadMode::Tiled)
+		{
+			return E_INVALIDARG;
+		}
+
+		if (m_lifecycleBusy || m_viewState == ViewState::Closing)
+		{
+			return E_UNEXPECTED;
+		}
+
+		if (m_viewState == ViewState::Running)
+		{
+			RenderCommand command(RenderCommand::Type::SetImageUploadMode);
+			command.Control().m_uploadMode = mode;
+
+			const HRESULT result = PostRenderCommand(std::move(command));
+			if (FAILED(result))
+			{
+				return result;
+			}
+		}
+
+		m_settings.m_uploadMode = mode;
+
+		return S_OK;
+	}
+
 	HRESULT ImageView_Impl::SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept
 	{
 		const HRESULT threadResult = CheckThread();

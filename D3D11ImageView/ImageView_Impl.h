@@ -59,6 +59,7 @@ namespace D3D11ImageView
 		// --- 단일 이미지 입력 --- //
 		HRESULT SetImageTexture(ID3D11Texture2D* texture);
 		HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
+		HRESULT SetImageUploadMode(ImageUploadMode mode) noexcept;
 		HRESULT SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
 		HRESULT SetImageBGRA8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
 		HRESULT SetImageGray8(UINT width, UINT height, UINT stride, std::span<const std::uint8_t> pixels);
@@ -190,6 +191,7 @@ namespace D3D11ImageView
 				StopAnimation,
 				SetZoomAnimationEnabled,
 				SetPanInertiaEnabled,
+				SetImageUploadMode,
 				SetCpuLodBudget,
 				GetOriginalImage,
 				SetImage,
@@ -234,6 +236,7 @@ namespace D3D11ImageView
 
 			struct ControlData
 			{
+				ImageUploadMode m_uploadMode = ImageUploadMode::Auto;
 				std::optional<std::uint64_t> m_cpuLodBudget;
 				UINT m_width = 0;
 				UINT m_height = 0;
@@ -298,6 +301,7 @@ namespace D3D11ImageView
 				case Type::Resize:
 				case Type::SetZoomAnimationEnabled:
 				case Type::SetPanInertiaEnabled:
+				case Type::SetImageUploadMode:
 				case Type::SetCpuLodBudget:
 				case Type::SetImageVisible:
 				case Type::SetOverlayVisible:
@@ -719,6 +723,7 @@ namespace D3D11ImageView
 		// --- 창을 다시 만들어도 유지하는 설정 --- //
 		struct ViewSettings
 		{
+			ImageUploadMode m_uploadMode = ImageUploadMode::Auto;
 			std::uint64_t m_decodeLimit = 4ull * 1024 * 1024 * 1024;
 			std::optional<std::uint64_t> m_cpuLodBudget;
 			bool m_zoomAnimationEnabled = true;

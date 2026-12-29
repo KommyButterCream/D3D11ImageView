@@ -93,6 +93,10 @@ namespace D3D11ImageView
 		// 열기·동기화 실패는 ConsumeLastCommandError로 확인한다. 키 반환이 불확실하면 리소스를 교체한다.
 		D3D11IMAGEVIEW_API HRESULT SetImageSharedTexture(HANDLE sharedHandle, UINT64 acquireKey, UINT64 releaseKey);
 
+		// 기본값은 Auto다. Create 전에도 설정할 수 있고 다음 CPU 이미지부터 적용한다.
+		// SingleTexture는 생성 실패 시 타일로 전환하지 않는다. 외부 GPU 입력에는 적용하지 않는다.
+		[[nodiscard]] D3D11IMAGEVIEW_API HRESULT SetImageUploadMode(ImageUploadMode mode) noexcept;
+
 		// CPU 축소본 보관 예산이다. 원본과 작업 중인 버퍼는 제외하고 표시 중인 단계는 보호한다.
 		// Create 전에도 설정 가능하다. 실행 중에는 명령 접수 후 다음 렌더링에서 반영한다.
 		// 0은 보호 대상만 남기는 고정 예산이다. 자동 모드는 이미지별 256~1152 MiB다.

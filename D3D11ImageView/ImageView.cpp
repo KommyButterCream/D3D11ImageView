@@ -75,6 +75,11 @@ namespace D3D11ImageView
 		return m_impl->SetImageSharedTexture(sharedHandle, acquireKey, releaseKey);
 	}
 
+	HRESULT ImageView::SetImageUploadMode(ImageUploadMode mode) noexcept
+	{
+		return m_impl->SetImageUploadMode(mode);
+	}
+
 	HRESULT ImageView::SetCpuLodBudgetBytes(std::uint64_t bytes) noexcept
 	{
 		return m_impl->SetCpuLodBudgetBytes(bytes);

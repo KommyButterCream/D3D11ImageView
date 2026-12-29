@@ -25,7 +25,7 @@ namespace D3D11ImageView
 		BindPipeline(frame.m_context);
 
 		HRESULT result = S_OK;
-		if (m_tileCache.HasImage())
+		if (!m_imageTexture.m_srv)
 		{
 			result = RenderTiles(frame);
 		}
@@ -133,7 +133,7 @@ namespace D3D11ImageView
 
 	void ImageLayer::RenderTexture(const FrameContext& frame) const noexcept
 	{
-		// 외부 입력은 텍스처 전체를 한 번에 그린다.
+		// 단일 텍스처는 텍스처 전체를 한 번에 그린다.
 		const auto imageSize = GetImageSize();
 		const ImageRegion region{
 			{ 0.0, 0.0 },
@@ -192,7 +192,7 @@ namespace D3D11ImageView
 
 		if constexpr (renderWireFrame)
 		{
-			if (m_tileCache.HasImage())
+			if (!m_imageTexture.m_srv)
 			{
 				DrawWireFrame(frame, transform);
 			}

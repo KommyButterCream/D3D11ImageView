@@ -2,7 +2,7 @@
 
 #include "ImageData.h"
 
-#include <d3d11.h> // for ID3D11DeviceContext, D3D11_TEXTURE1D_DESC, D3D11_TEXTURE2D_DESC, D3D11_BUFFER_DESC, D3D11_SUBRESOURCE_DATA
+#include <d3d11.h> // for ID3D11DeviceContext, D3D11_TEXTURE1D_DESC, D3D11_BUFFER_DESC, D3D11_SUBRESOURCE_DATA
 #include <d2d1.h> // for D2D1_COLOR_F
 #include <dxgiformat.h> // for DXGI_FORMAT_R32G32B32A32_FLOAT
 
@@ -41,7 +41,7 @@ namespace D3D11ImageView
 			return result;
 		}
 
-		result = SetOwnedImage(std::move(image));
+		result = SetOwnedImage(context, std::move(image));
 
 		if (FAILED(result))
 		{
@@ -203,45 +203,7 @@ namespace D3D11ImageView
 			return E_INVALIDARG;
 		}
 
-		D3D11_TEXTURE2D_DESC description{};
-		description.Width = overlay.m_size.m_width;
-		description.Height = overlay.m_size.m_height;
-		description.MipLevels = 1;
-		description.ArraySize = 1;
-		description.Format = overlay.m_format;
-		description.SampleDesc.Count = 1;
-		description.Usage = D3D11_USAGE_DEFAULT;
-		description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-		// 해상도와 포맷이 같으면 기존 GPU Texture를 재사용한다.
-		if (m_overlayTexture.Matches(description))
-		{
-			prepared = m_overlayTexture;
-
-			return S_OK;
-		}
-
-		ImageTexture texture;
-		texture.m_desc = description;
-
-		HRESULT result = m_device->CreateTexture2D(&description, nullptr, texture.m_texture.GetAddressOf());
-
-		if (FAILED(result))
-		{
-			return result;
-		}
-
-		// Pixel Shader에서 Texture를 읽기 위한 SRV를 생성한다.
-		result = m_device->CreateShaderResourceView(texture.m_texture.Get(), nullptr, texture.m_srv.GetAddressOf());
-
-		if (FAILED(result))
-		{
-			return result;
-		}
-
-		prepared = std::move(texture);
-
-		return S_OK;
+		return PrepareTexture(m_overlayTexture, overlay, prepared);
 	}
 
 	HRESULT ImageLayer::UploadOverlay(ID3D11DeviceContext& context, const ImageDataView& overlay, ImageTexture prepared)

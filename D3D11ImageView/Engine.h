@@ -113,6 +113,7 @@ namespace D3D11ImageView
 		HRESULT UnregisterTexturePool(std::uint64_t poolGeneration) noexcept;
 
 		// --- CPU 이미지 입력 · 표시 상태 --- //
+		void SetImageUploadMode(ImageUploadMode mode) noexcept;
 		void SetCpuLodBudgetBytes(std::optional<std::uint64_t> bytes) noexcept;
 		HRESULT SetOwnedImage(ImageData image);
 

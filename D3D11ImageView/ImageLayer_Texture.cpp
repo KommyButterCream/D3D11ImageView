@@ -377,6 +377,13 @@ namespace D3D11ImageView
 
 			if (SUCCEEDED(copyResult))
 			{
+				// 같은 규격의 CPU 입력에서 외부 Texture로 바뀌어도 이전 원본을 노출하지 않는다.
+				if (m_tileCache.HasImage())
+				{
+					m_tileCache.ClearImage();
+					m_lod = {};
+				}
+
 				ClearOverlay();
 			}
 
@@ -459,7 +466,7 @@ namespace D3D11ImageView
 
 	void ImageLayer::CommitTextureCopy() noexcept
 	{
-		if (!m_imageTexture.m_texture)
+		if (m_tileCache.HasImage())
 		{
 			m_tileCache.ClearImage();
 			m_lod = {};
@@ -474,5 +481,51 @@ namespace D3D11ImageView
 		}
 
 		ClearOverlay();
+	}
+
+	HRESULT ImageLayer::PrepareTexture(
+		const ImageTexture& current,
+		const ImageDataView& source,
+		ImageTexture& prepared) const noexcept
+	{
+		D3D11_TEXTURE2D_DESC description{};
+		description.Width = source.m_size.m_width;
+		description.Height = source.m_size.m_height;
+		description.MipLevels = 1;
+		description.ArraySize = 1;
+		description.Format = source.m_format;
+		description.SampleDesc.Count = 1;
+		description.Usage = D3D11_USAGE_DEFAULT;
+		description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		// 해상도와 포맷이 같으면 기존 GPU Texture를 재사용한다.
+		if (current.Matches(description))
+		{
+			prepared = current;
+
+			return S_OK;
+		}
+
+		ImageTexture texture;
+		texture.m_desc = description;
+
+		HRESULT result = m_device->CreateTexture2D(&description, nullptr, texture.m_texture.GetAddressOf());
+
+		if (FAILED(result))
+		{
+			return result;
+		}
+
+		// Pixel Shader에서 Texture를 읽기 위한 SRV를 생성한다.
+		result = m_device->CreateShaderResourceView(texture.m_texture.Get(), nullptr, texture.m_srv.GetAddressOf());
+
+		if (FAILED(result))
+		{
+			return result;
+		}
+
+		prepared = std::move(texture);
+
+		return S_OK;
 	}
 }

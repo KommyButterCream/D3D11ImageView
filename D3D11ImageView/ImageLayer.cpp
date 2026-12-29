@@ -5,6 +5,7 @@
 #include <d3dcompiler.h> // for D3DCompile, ID3DBlob, D3DCOMPILE_* 플래그
 
 #include <cstddef>  // for offsetof
+#include <cstdint> // for std::uint32_t, std::uint64_t
 #include <cstdio>   // for std::fprintf, std::fwrite, stderr
 #include <iterator> // for std::size
 #include <utility>  // for std::move
@@ -140,8 +141,42 @@ namespace D3D11ImageView
 		m_device.Reset();
 	}
 
-	HRESULT ImageLayer::SetOwnedImage(ImageData image)
+	HRESULT ImageLayer::SetOwnedImage(ID3D11DeviceContext& context, ImageData image)
 	{
+		if (!m_device || !IsCopyContextValid(context))
+		{
+			return E_UNEXPECTED;
+		}
+
+		constexpr std::uint32_t maxDimension = 4096;
+		constexpr std::uint64_t maxBytes = 64ull * 1024 * 1024;
+		const auto size = image.m_size;
+		const auto pixelBytes = BytesPerPixel(image.m_format);
+		ImageTexture prepared;
+
+		const bool forceSingle = m_uploadMode == ImageUploadMode::SingleTexture;
+		if (forceSingle && (size.m_width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+			size.m_height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION))
+		{
+			return E_INVALIDARG;
+		}
+
+		const bool autoSingle = m_uploadMode == ImageUploadMode::Auto && size.m_width <= maxDimension &&
+			size.m_height <= maxDimension &&
+			static_cast<std::uint64_t>(size.m_width) * size.m_height * pixelBytes <= maxBytes;
+
+		// 원본 교체 전에 준비한다. 메모리 부족 시 타일 대체는 자동 선택에서만 허용한다.
+		if (forceSingle || autoSingle)
+		{
+			const HRESULT result = PrepareTexture(m_imageTexture, image.View(), prepared);
+
+			if (FAILED(result) && (forceSingle || result != E_OUTOFMEMORY))
+			{
+				return result;
+			}
+		}
+
+		// 타일은 RenderTiles에서만 생성된다. 원본 보관과 입력 검증은 두 경로가 공유한다.
 		const HRESULT result = m_tileCache.SetImage(std::move(image));
 
 		if (FAILED(result))
@@ -149,12 +184,19 @@ namespace D3D11ImageView
 			return result;
 		}
 
-		// 원본 보관에 성공한 뒤에만 이전 표시 상태를 교체한다.
 		m_lod = {};
-		m_imageTexture = {};
+		m_imageTexture = std::move(prepared);
 		m_copyTexture = {};
-
 		ClearOverlay();
+
+		if (m_imageTexture.m_srv)
+		{
+			const auto original = m_tileCache.OriginalImage();
+			const auto* pixels = original->m_pixels.data();
+			context.UpdateSubresource(m_imageTexture.m_texture.Get(), 0, nullptr, pixels, original->m_stride, 0);
+
+			return m_device->GetDeviceRemovedReason();
+		}
 
 		return S_OK;
 	}

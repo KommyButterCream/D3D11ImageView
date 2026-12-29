@@ -10,6 +10,14 @@
 
 namespace D3D11ImageView
 {
+	// CPU 원본 이미지의 GPU 업로드 방식이다. Overlay는 별도 단일 텍스처를 사용한다.
+	enum class ImageUploadMode : std::uint8_t
+	{
+		Auto,
+		SingleTexture,
+		Tiled
+	};
+
 	struct ImageSize
 	{
 		std::uint32_t m_width = 0;
